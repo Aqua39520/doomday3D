@@ -1,0 +1,26 @@
+# Blender MTL File: 'wingman.blend'
+# Material Count: 2
+
+newmtl emission
+Ns 359.999993
+Ka 1.000000 1.000000 1.000000
+Kd 0.800000 0.800000 0.800000
+Ks 0.500000 0.500000 0.500000
+Ke 0.000000 0.000000 0.000000
+Ni 1.000000
+d 1.000000
+illum 2
+
+newmtl materials_gun
+Ns 250.000000
+Ka 1.000000 1.000000 1.000000
+Kd 0.800000 0.800000 0.800000
+Ks 0.500000 0.500000 0.500000
+Ke 0.000000 0.000000 0.000000
+Ni 1.450000
+d 1.000000
+illum 2
+map_Bump textures\\wingman_DefaultMaterial_Normal.png
+map_Kd textures\\wingman_DefaultMaterial_BaseColor.png
+map_Ns textures\\wingman_DefaultMaterial_Roughness.png
+refl textures\\wingman_DefaultMaterial_Metallic.png
