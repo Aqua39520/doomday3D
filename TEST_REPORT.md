@@ -1,6 +1,10 @@
 # 測試與驗收
 
-## V2 交付摘要
+## V3 交付摘要（2026-12-15）
+
+Unity 兩輪自動通關各通過 128 項檢查。Windows x64 成品已實際啟動，四關均有數位音訊輸出。壓縮檔已驗證，V1、V2 保持原狀。[V3 驗收細節](#v3-windows-x64-交付與數位音訊複驗) 包含各關取樣、測試限制和檔案雜湊。
+
+## V2 歷史交付摘要
 
 四個正式關卡通過結構檢查，Play Mode 日誌共 100 行 DG PASS，結束時 errors=0。Windows x64 建置成功，執行檔載入四關均 ready=True。ZIP 共 201 個項目，逐項 SHA-256 一致。[V2 遊玩驗收](#v2-最終-play-mode-驗收) 與文末的 Windows 結果列出證據和限制。以下保留上一版的測試紀錄。
 
@@ -95,3 +99,33 @@ Unity 6000.6.4f1、Direct3D 11、NVIDIA GeForce RTX 4050 Laptop GPU。Logs/V2Pla
 |未阻擋建置的警告|既有 SG_BlackHolePortal 的 pow 負值提醒，以及 TextMeshPro/Mobile/Distance Field 的舊版 pragma 提示。沒有 C# 或 Shader 編譯錯誤。保留原團隊這兩個資產。|
 
 摘要在 Builds/ReviewV2/WindowsBuild.txt 和 WindowsPlayer.txt。操作及驗收路徑見 [DEMO_GUIDE.md](DEMO_GUIDE.md)。
+
+## V3 基線與原創聲音素材
+盤點確認專案原音檔為 winman sound.mp3。離線編譯及渲染成功，Builds/V3-PCM.txt 記錄峰值和均方根。抽聽原始片段後調整魔神咆哮共振，尚未驗收 Unity 混音。
+
+## V3 正式關卡整合與首輪驗收
+- V3Import.log 驗證五個混音參數。V3Play1.log 在 Unity 6000.6.4f1 與 RTX 4050 Laptop GPU 取得四個 CAMPAIGN PASS、128 行 DG PASS、DG CHECK RESULT PASS errors=0。第一輪中每個正式場景只有一個音訊管理元件，音源數未超過 30。Git 比對每個正式場景只新增一行 score 引用。
+- 已用虛擬手把驗證設定介面五組混音的讀回值、追擊前聆聽、追擊、攻擊預警與扣血、蓄力被暈眩中斷、復原抗性、死亡重試、到達聲源後搜索及脫戰。已走完任務與密碼盤、首領三階段攻擊和勝利返回。檢查了設定畫面的擷取圖。
+- 自動測試包含直接定位及呼叫命中分派，未用真人從頭走完。播放事件、參數和畫面通過不能代表實體耳機的方向感或現場聽感。
+
+## V3 Windows x64 交付與數位音訊複驗
+### 實際執行
+
+- Unity 6000.6.4f1 批次執行 GuardianSetup.VerifyPlay。V3PlayFinal.log 共四個 CAMPAIGN PASS 和 128 行 DG PASS，最後 DG CHECK RESULT PASS errors=0。從標題、設定、暫停、戰鬥、死亡、重試、解謎、通關、勝利到返回標題，通過兩輪。詳見 [PlayMode.txt](Builds/ReviewV3/PlayMode.txt)。
+- 額外在第二輪 Unity 遊戲端 AudioListener 取樣，錄得 48 kHz 雙聲道。V3-Mix-01、02、03-contact、03-search、04 的最大絕對取樣值依序為 0.48417、0.19639、0.51773、0.40692、0.47046。這些錄音片段均未達數位削波上限。錄音從測試掛載元件時開始，部分開場可能不完整。抽聽了設定、追擊、短路、首領攻擊、崩解與撤離等片段。
+- 將錄音與各關原始聲部降採樣至 1 kHz 單聲道，對多個時窗計算標準化互相關。第三關搜索測試在錄音 0.05 秒處與探索曲吻合，3.2 秒與追擊曲吻合，7.8 秒探索曲回升。第四關 18.7 秒主題與鼓均對應原曲 18.647 秒，39.5 秒主題、鼓及合唱均對應循環後的 3.891 秒。48.8 秒能辨認獨立撤離曲。見 [TrackMatch.txt](Builds/ReviewV3/TrackMatch.txt)。相關值是聲部辨識的輔助證據，不代表主觀音質。
+- GuardianSetup.Windows 使用 StrictMode，V3Windows.log 顯示 Build Finished, Result: Success 與 CAMPAIGN BUILD PASS 241168799。無 C# 編譯錯誤。既有 SG_BlackHolePortal 負值 pow 及 TextMeshPro/Mobile/Distance Field 早期 pragma 警告仍在，未變更相關資產。
+- WindowsV3 的執行檔以 `-batchmode -guardian-check -screen-fullscreen 0 -screen-width 1920 -screen-height 1080` 啟動，Direct3D 11、RTX 4050 Laptop GPU。四關均 ready=True、配樂時間前進、單一音訊管理元件與聆聽器，結束碼 0，DG PACKAGE RESULT errors=0。見 [WindowsPlayer.txt](Builds/ReviewV3/WindowsPlayer.txt)。
+
+|關卡|主題|當時場內音源數|Windows 左聲道短時間取樣峰值|
+|---|---|---:|---:|
+|病毒爆發|Afterglass|17|0.109133|
+|感染擴散|Quarantine|17|0.170462|
+|失控實驗區|DeadAir / Pursuit|23|0.084342|
+|最終核心|Throne / Engines / AshChoir|20|0.210207|
+
+### 封裝、靜態比對與限制
+
+- Builds/DoomsdayGuardian3D-V3-Windows-x64.zip 共 95,681,769 位元組。203 份執行檔與資料及一份指南解壓讀回後逐一與來源做 SHA-256 比對，全數相符。ZIP SHA-256 為 `5A03FA9ACAE4B531B2510992B34A28FA6B4484AFDB927505AB197E07048ADFD0`。Builds/V3-baseline.sha256 記錄的 436 份舊檔含 V1 和 V2 壓縮包均相符。
+- 靜態比對 final 的 84a0eb7。四個場景各增加一行 GuardianAudio.score。沒有 Prefab、武器、解謎、NavMesh、套件或 ProjectSettings 變動。比對 HearingEnemyAI、PlayerSoundEmitter、ZombieWander 與 CoreWarden 的差異，限發聲通知和時機，沒有重設 Inspector 數值。45 個新增 Unity 資產、腳本與目錄均有對應 .meta，這一批 GUID 互不重複。未執行舊關卡生成。
+- 自動通關使用虛擬輸入、測試定位與直接命中，Windows 獨立程式實測範圍為逐關載入與音訊抽樣。尚未由真人全程通關、確認實體手把、耳機方向感、教室擴音設備的動態範圍或長時間循環與 1080p 穩定 60 FPS。聆聽方式及手動驗收見 [展示指南](DEMO_GUIDE.md)。

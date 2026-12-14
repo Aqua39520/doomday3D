@@ -15,7 +15,7 @@ public static partial class GuardianSetup
     public static void VerifyPlay()
     {
         if (!Application.isBatchMode) throw new InvalidOperationException("Use batch mode");
-        Prepare();
+        Validate();
         GuardianPlayCheck.Launch();
     }
 
@@ -66,6 +66,7 @@ public static partial class GuardianSetup
             Require(r.health.damageOverlay && r.health.healthSlider && Object.FindAnyObjectByType<FadeTransition>().fadeGroup,"UI");
             Require(r.player.GetComponent<CharacterController>().enabled && !r.player.GetComponent<CapsuleCollider>().enabled,"controller");
             Require(Physics.Raycast(r.spawn.position+V.up*.3f,V.down,.53f,Physics.DefaultRaycastLayers,QueryTriggerInteraction.Ignore),"spawn ground "+l);
+            GuardianSoundSetup.Check(r);
             Require(r.noise && r.depots.Length>0 && r.depots.All(d=>d && d.ready && d.depleted && d.indicator),"resupply");
             Require(r.player.capacity>0 && r.player.startingReserve<=r.player.maxReserve,"loadout");
             if (l<4)
@@ -120,13 +121,13 @@ public static partial class GuardianSetup
         }
     }
 
-    [MenuItem("Guardian/3  Build Windows x64 V2")]
+    [MenuItem("Guardian/3  Build Windows x64 V3")]
     public static void Windows()
     {
         Validate();
         var report=BuildPipeline.BuildPlayer(new BuildPlayerOptions {
             scenes=Enumerable.Range(1,4).Select(PathFor).ToArray(),
-            locationPathName="Builds/WindowsV2/DoomsdayGuardian3D-V2.exe",
+            locationPathName="Builds/WindowsV3/DoomsdayGuardian3D-V3.exe",
             target=BuildTarget.StandaloneWindows64,
             options=BuildOptions.StrictMode
         });

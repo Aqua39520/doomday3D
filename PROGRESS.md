@@ -1,6 +1,14 @@
 # 開發進度
 
-## 目前交付版本為 V2
+## 目前交付版本為 V3（2026-12-15）
+
+基於 final 的 84a0eb7，保留手動調整的戰鬥和關卡配置。這次已在四關接入 36 個新音檔、狀態驅動配樂、3D 角色聲與五項混音設定。Unity 自動通關和 Windows x64 成品音訊驗收通過。無須重建場景或手動綁定。
+
+- 執行 [Windows V3](Builds/WindowsV3/DoomsdayGuardian3D-V3.exe) 或完整解壓 [V3 壓縮檔](Builds/DoomsdayGuardian3D-V3-Windows-x64.zip)。
+- [展示指南](DEMO_GUIDE.md) 提供試聽和通關路線。[測試報告](TEST_REPORT.md) 區分自動檢查、靜態比對及真人待驗事項。聲音參考保存在 Builds/ReviewV3。
+- 本機變更未提交或推送。Builds 與 Logs 已由原專案忽略。後續保留各版成品，從目前工作區接續。
+
+## V2 歷史交付
 
 已在 final / 6c7ed17 的本機工作區完成四關、Unity Play Mode、Windows x64 建置與獨立程式啟動驗收。可從 [展示及操作指南](DEMO_GUIDE.md) 開始。V1 段落為歷史進度。
 
@@ -48,3 +56,12 @@ Play5 重新通關。已檢查相機渲染，進行 Windows 建置及封裝載�
 ## V2 交付完成
 
 最終驗收有 100 行 DG PASS，四個 Windows 場景均 ready=True。ZIP 逐項驗證 200 個遊戲檔及一份操作指南，V1 的 210 個原檔及舊 ZIP 未變動。
+
+## V3 基線與原創聲音素材
+final / 84a0eb7，開始時工作區乾淨，Unity 6000.6.4f1。先記錄 436 份歷代成品雜湊。接續整合新混音器、AI 狀態與關卡音訊。
+
+## V3 正式關卡整合與首輪驗收
+四關已各自引用 SectorMix。首輪編輯器模擬通關通過，接下來取樣數位混音、複測並建置獨立 WindowsV3。
+
+## V3 Windows x64 交付與數位音訊複驗
+四關動態音訊和五組音量已整合。兩輪 Play Mode 均通過，Windows 成品完成四關載入及音訊檢查。ZIP 逐項驗證相符，V1 與 V2 的 436 個既有檔案雜湊未變。下一步為在展示設備上試聽、實體手把走關及長時間效能複驗。

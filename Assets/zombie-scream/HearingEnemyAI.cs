@@ -127,6 +127,12 @@ public class HearingEnemyAI : MonoBehaviour
 
     void Track(Vector3 point)
     {
+        // Both proximity and an audible signal enter a chase here.
+        if (!chasing && Time.time>=nextHowl)
+        {
+            nextHowl=Time.time+screamCooldown;
+            Cue(GuardianAudio.Cue.Hunt);
+        }
         LastSignal=point;
         searchUntil=0;
         if (!chasing) nextPath=0;
@@ -141,11 +147,6 @@ public class HearingEnemyAI : MonoBehaviour
         float distance=Vector3.Distance(point,transform.position);
         if (!Listening && !chasing) return;
         if (!(Listening && unlimitedHearingRange) && distance > radius*(Listening ? listenBoost : 1)) return;
-        if (!chasing && Time.time>=nextHowl)
-        {
-            nextHowl=Time.time+screamCooldown;
-            Cue(GuardianAudio.Cue.Hunt);
-        }
         Track(point);
     }
 
@@ -274,7 +275,7 @@ public class HearingEnemyAI : MonoBehaviour
             if (animator) animator.SetTrigger(attackTriggerName);
             nextAttack=Time.time+attackCooldown;
             windup=Time.time+shockwaveSpawnDelay;
-            Cue(GuardianAudio.Cue.Hunt);
+            Cue(GuardianAudio.Cue.Windup);
             return;
         }
         if (chasing)

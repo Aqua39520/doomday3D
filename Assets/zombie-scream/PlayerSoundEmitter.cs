@@ -124,6 +124,8 @@ public class PlayerSoundEmitter : MonoBehaviour
             }
 
             EmitSound(transform.position, radius);
+            if (!footstepClip && GuardianRun.Active)
+                GuardianRun.Active.sound.PlayerStep(shooter && shooter.Quiet,isRunning);
         }
     }
 

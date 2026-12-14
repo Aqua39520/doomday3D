@@ -15964,7 +15964,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: bc12613ff048618478412946c5ec09f9, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::CoreWarden
-  maxHP: 3000
+  maxHP: 1000
   entrance: 3.9
   deathTime: 3
   armour: 0.32
@@ -15973,16 +15973,16 @@ MonoBehaviour:
   charge: {x: 2.15, y: 1.9, z: 1.62}
   opening: {x: 3.65, y: 3.25, z: 2.75}
   rest: {x: 1.25, y: 1, z: 0.65}
-  palmRadius: 3.6
+  palmRadius: 5
   spikeRadius: 2.05
-  meteorRadius: 2.65
-  beamWidth: 3.1
-  shockRadius: 6.4
-  palmDamage: 32
-  spikeDamage: 21
-  meteorDamage: 26
-  beamDamage: 30
-  shockDamage: 32
+  meteorRadius: 3
+  beamWidth: 15
+  shockRadius: 7
+  palmDamage: 80
+  spikeDamage: 40
+  meteorDamage: 60
+  beamDamage: 70
+  shockDamage: 50
   weakPoint: {fileID: 386154086}
   iris: {fileID: 386154085}
   hot: {fileID: 2100000, guid: 1bb960e436ca3de4cab884498863b6ba, type: 2}
@@ -67386,6 +67386,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 654e4de1530806145a2249f2651d0014, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::GuardianAudio
+  score: {fileID: 11400000, guid: ded2fc8ce2b0fdb4db13e1a63cb32f0d, type: 2}
 --- !u!114 &1897163097
 MonoBehaviour:
   m_ObjectHideFlags: 0

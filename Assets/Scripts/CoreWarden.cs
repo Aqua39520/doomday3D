@@ -55,7 +55,7 @@ public sealed class CoreWarden : MonoBehaviour
         observedStage=1;
         rig.Initialize(this,run);
         Enter(Phase.Arrival,entrance);
-        run.sound.Play(Cue.Roar);
+        run.sound.BossVoice(true,false);
         run.player.viewModel.gameObject.SetActive(false);
     }
 
@@ -70,16 +70,15 @@ public sealed class CoreWarden : MonoBehaviour
             rig.Clear();
             Enter(Phase.Collapse,deathTime);
             run.player.viewModel.gameObject.SetActive(false);
-            run.sound.Play(Cue.Roar);
-            run.sound.Play(Cue.Rift);
+            run.sound.BossVoice(false,true);
             rig.Burst(weakPoint.transform.position,145);
         }
         else if (Stage!=observedStage)
         {
             observedStage=Stage;
             cycle=0;
-            run.sound.Intensity(Stage);
-            run.sound.Play(Stage==3 ? Cue.Roar : Cue.Rift);
+            if(Stage==3) run.sound.BossVoice(false,false);
+            else run.sound.Play(Cue.Rift);
             run.Notify(Stage==3?"第三階段   /   深淵狂暴":"第二階段   /   裂隙擴張",2.2f);
             rig.Burst(weakPoint.transform.position,95);
         }
@@ -120,7 +119,7 @@ public sealed class CoreWarden : MonoBehaviour
         if (repeat) windup=1.18f;
         if (Attack==Pattern.Shock) windup=Mathf.Max(windup,Radius/3.8f+.33f);
         Enter(Phase.Mark,Mathf.Max(1.1f,windup));
-        run.sound.Play(Cue.Charge);
+        run.sound.Telegraph(Attack,Remaining);
         rig.Prepare();
     }
 
@@ -155,7 +154,7 @@ public sealed class CoreWarden : MonoBehaviour
         Enter(Phase.Strike,Attack==Pattern.Shock?.89f:Attack==Pattern.Beam?.74f:.54f);
         rig.Impact();
         run.player.Shake(Attack==Pattern.Beam?.42f:.9f,.36f);
-        run.sound.Play(Attack==Pattern.Beam?Cue.Beam:Attack==Pattern.Shock?Cue.Tremor:Cue.Crash);
+        run.sound.Strike(Attack);
         Resolve();
     }
 

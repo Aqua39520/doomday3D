@@ -22,8 +22,8 @@ public sealed class GuardianHUD : MonoBehaviour
     int cachedReserve=-1;
     Font font;
     Text task, ammo, vital, status, prompt, alert, impact, banner, bossName, header, intro, footer;
-    readonly Text[] names = new Text[5];
-    readonly Image[] buttons = new Image[5];
+    readonly Text[] names = new Text[7];
+    readonly Image[] buttons = new Image[7];
     readonly Text[] markers = new Text[9];
     readonly Image[] steps = new Image[8];
     int selected, length;
@@ -153,7 +153,7 @@ public sealed class GuardianHUD : MonoBehaviour
         rail.offsetMin = Vector2.zero;
         rail.offsetMax = new Vector2(610,0);
         Block(rail,74,62,48,4,Teal);
-        Label(rail,74,75,510,32,15,Teal,"D G    /    2 0 4 2       +       生物安全局    ‧    地下研究所   V2");
+        Label(rail,74,75,510,32,15,Teal,"D G    /    2 0 4 2       +       生物安全局    ‧    地下研究所   V3");
         header = Label(rail,70,112,506,92,55,Frost);
         intro = Label(rail,75,205,524,98,18,Frost);
         for (int i=0;i<buttons.Length;i++)
@@ -173,6 +173,10 @@ public sealed class GuardianHUD : MonoBehaviour
         length = choices.Length;
         for (int i=0;i<buttons.Length;i++)
         {
+            var rect=buttons[i].rectTransform;
+            bool mix=length==7;
+            Place(rect,75,mix?301+i*47:326+i*55,450,mix?41:47,0,1);
+            Place(names[i].rectTransform,19,0,412,mix?41:47,0,1);
             buttons[i].gameObject.SetActive(i<length);
             if (i<length) names[i].text = choices[i];
         }
@@ -196,7 +200,7 @@ public sealed class GuardianHUD : MonoBehaviour
                 footer.text = "B / C 輕步     Y / E 補給     選單鍵 / Esc 暫停";
                 break;
             case ScreenState.Settings:
-                Populate("系統設定","左右調整數值，設定會自動儲存。\n使用滑鼠時，點選選項左半減少、右半增加。","","","返回");
+                Populate("系統設定","左右調整數值，設定會自動儲存。\n使用滑鼠時，點選選項左半減少、右半增加。","","","","","","","返回");
                 RefreshSettings();
                 break;
             case ScreenState.Pause:
@@ -213,7 +217,10 @@ public sealed class GuardianHUD : MonoBehaviour
 
     public void RefreshSettings()
     {
-        names[0].text = $"音量                         <   {run.Volume*100:0} %   >";
+        names[0].text = $"總音量                     <   {run.Volume*100:0} %   >";
+        string[] buses={"背景音樂","遊戲音效","敵人音效","環境音效"};
+        for(int i=0;i<buses.Length;i++)
+            names[i+2].text=$"{buses[i]}                  <   {run.sound.Gain(i)*100:0} %   >";
         names[1].text = $"視角靈敏度              <   {run.Sensitivity:0.0}   >";
     }
 
@@ -258,7 +265,7 @@ public sealed class GuardianHUD : MonoBehaviour
             selected = (selected+(nav.y>0 ? -1 : 1)+length)%length;
             Highlight();
         }
-        else if (run.State==ScreenState.Settings && selected<2) run.Select(selected,nav.x>0 ? 1 : -1);
+        else if (run.State==ScreenState.Settings && selected<6) run.Select(selected,nav.x>0 ? 1 : -1);
     }
 
     void Mark(int index, Vector3 world, string name, Color tint)

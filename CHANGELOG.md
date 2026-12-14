@@ -1,6 +1,6 @@
 # 修改紀錄
 
-目前交付版本為 V2，以下由 V1 基線起依實作順序記錄。最新驗收見 [測試報告](TEST_REPORT.md)。
+目前交付版本為 V3，以下由 V1 基線起依實作順序記錄。最新驗收見 [測試報告](TEST_REPORT.md)。
 
 ## 2026-12-14 V1 基線
 - 新增開發文件及 GuardianSurvey 批次場景尺寸與元件盤點工具。未切換分支，未改寫原場景。
@@ -43,3 +43,17 @@ GuardianBuildCheck 新增 Windows 封裝自檢。場景在 NavMeshSurface 註冊
 - 新增程序光束流紋與隕石火焰 Shader、抗性恢復擴散動作、提示音取樣檢查、射擊命中核心與實際跑位檢查。整合並檢閱正式第四關。
 - 執行 GuardianSetup.VerifyPlay、GuardianSetup.Windows 與 WindowsV2 獨立程式的 -guardian-check。僅將 Unity 建置時自動切換的 UnityConnectSettings 恢復既有值。
 - 更新開發規範、計畫、進度、測試及展示指南。產出 V2 獨立執行目錄、測試摘要與壓縮檔，保留既有 V1 成品。
+
+## V3 基線與原創聲音素材
+加入 Tools/GuardianScore 離線 C# 作曲器及 Assets/AudioV3 的 36 個 32 kHz WAV。分為八個配樂檔、四個環境循環及 24 個動作和角色聲音。作曲器使用音色表、共振器、打擊樂、聲道定位和帶阻尼的混響，未下載第三方素材。
+
+## V3 正式關卡整合與首輪驗收
+- GuardianAudio 依關卡建立有限數量的音源，透過 Guardian.mixer 分送五組音量，沿用 DG.Volume 和 DG.Look，追加 DG.Music、DG.SFX、DG.Enemy 與 DG.Ambient。主選單及暫停選單共用設定。
+- HearingEnemyAI 與 PlayerSoundEmitter 僅增加聲音播放通知及調整首次追擊提示的位置，保留噪音事件與戰鬥參數。依實際狀態控制警笛頭 3D 方向聲、追擊交叉淡化及預警。一般感染者新增追敵與近戰音效。
+- CoreWarden 在原有登場、蓄力、命中、階段轉換與崩解位置發聲。第四關三條配樂在相同 DSP 時刻起播，按階段加入戰鼓與合唱，撤離後播放獨立樂曲。
+- GuardianSetup.VerifyPlay 改用唯讀 Validate，解除與舊場景生成程序的關聯。增加音檔、混音、設定介面、關卡生命週期與戰鬥時機的自動檢查。
+
+## V3 Windows x64 交付與數位音訊複驗
+- 新增 GuardianMixProbe，僅在明確啟動的編輯器批次測試擷取遊戲內混音。GuardianBuildCheck 於獨立程式測試額外讀取音樂播放進度、音源數及數位輸出。一般啟動沒有測試或錄音程序。
+- 使用 Unity 6000.6.4f1 重新驗證並建置 Windows x64 V3。備份工具目錄留在本機，壓縮包另附 DEMO_GUIDE.md。維持原 ProjectSettings，僅將建置自動開啟的 UnityConnectSettings.m_Enabled 恢復為開工前的 0。
+- 更新維護規範、開發與測試紀錄、[展示指南](DEMO_GUIDE.md)和[音訊來源及重製說明](Tools/GuardianScore/README.md)。保存 20 張測試畫面、5 段混音 WAV、遊戲啟動與通關證據。

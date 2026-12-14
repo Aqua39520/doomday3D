@@ -85,6 +85,7 @@ public class ZombieWalkWander : MonoBehaviour
         if (!isChasing && (Time.time < alertUntil || distance <= detectRange && Visible()))
         {
             isChasing = true;
+            if (GuardianRun.Active) GuardianRun.Active.sound.Infected(transform.position,false);
             isWaiting = false;
         }
         if (isChasing && distance > loseTargetRange && Time.time >= alertUntil)
@@ -105,6 +106,7 @@ public class ZombieWalkWander : MonoBehaviour
             if (Time.time - lastAttackTime >= attackCooldown)
             {
                 lastAttackTime = Time.time;
+                if (GuardianRun.Active) GuardianRun.Active.sound.Infected(transform.position,true);
                 strikeAt = Time.time + .44f;
                 if (animator) animator.SetTrigger("Attack");
             }

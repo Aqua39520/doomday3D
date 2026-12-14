@@ -50,6 +50,30 @@ public sealed class GuardianBuildCheck : MonoBehaviour
             if (ok && i==3) ok=run.boss && run.boss.rig && run.boss.HP==run.boss.maxHP && run.boss.maxHP==3000 &&
                 run.boss.rig.cinders.isPlaying && run.boss.rig.smoke.isPlaying &&
                 run.boss.rig.rift.GetComponentInChildren<MeshRenderer>().sharedMaterial.shader.isSupported;
+            // Probe the actual listener bus in the installed player, after scheduled playback starts.
+            yield return new WaitForSecondsRealtime(.72f);
+            if (ok)
+            {
+                float peak=0;
+                var samples=new float[1024];
+                var sources=FindObjectsByType<AudioSource>();
+                var music=Array.Find(sources,a=>a.clip==run.sound.score.theme && a.loop);
+                int first=music ? music.timeSamples : 0;
+                double start=AudioSettings.dspTime;
+                for(int frame=0;frame<16;frame++)
+                {
+                    yield return new WaitForSecondsRealtime(.025f);
+                    AudioListener.GetOutputData(samples,0);
+                    foreach(var sample in samples) peak=Mathf.Max(peak,Mathf.Abs(sample));
+                }
+                bool playing=music && music.isPlaying && music.timeSamples>first;
+                ok=run.sound.Routed && run.sound.MusicLevel>0 && sources.Length<=30 &&
+                    FindObjectsByType<GuardianAudio>().Length==1 && FindObjectsByType<AudioListener>().Length==1;
+                bool muted=AudioListener.volume<=0 || run.sound.Gain(0)<=0;
+                double elapsed=AudioSettings.dspTime-start;
+                Debug.Log($"V3 AUDIO {run.Level} playing={playing} peak={peak:F6} dsp={elapsed:F3} muted={muted} sources={sources.Length}");
+                if (elapsed>0 && !muted) ok &= playing && peak>.00001f;
+            }
             if (!ok) errors++;
             Debug.Log($"DG PACKAGE {GuardianRun.Scenes[i]} ready={ok}");
         }

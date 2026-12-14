@@ -112,6 +112,9 @@ public sealed class GuardianPlayCheck : MonoBehaviour
             !FadeTransition.Instance.Busy,"load "+l,25);
         yield return null;
         yield return null;
+        if (!Active.sound.Routed || FindObjectsByType<GuardianAudio>().Length!=1 || FindObjectsByType<AudioSource>().Length>30)
+            throw new InvalidOperationException("DG FAIL audio lifecycle "+l);
+        Debug.Log("DG PASS routed, one audio owner, bounded sources "+l);
         Debug.Log("DG PASS loaded "+l);
     }
 
@@ -133,7 +136,7 @@ public sealed class GuardianPlayCheck : MonoBehaviour
         var pixels=new Texture2D(1280,720,TextureFormat.RGB24,false);
         pixels.ReadPixels(new Rect(0,0,1280,720),0,0);
         pixels.Apply();
-        System.IO.File.WriteAllBytes("Logs/V2-"+id+".png",pixels.EncodeToPNG());
+        System.IO.File.WriteAllBytes("Logs/V3-"+id+".png",pixels.EncodeToPNG());
         Destroy(pixels);
         cam.targetTexture=null;
         ui.renderMode=RenderMode.ScreenSpaceOverlay;
@@ -152,11 +155,14 @@ public sealed class GuardianPlayCheck : MonoBehaviour
         yield return Press(GamepadButton.North);
     }
 
+    static bool Mixed(string bus,float value) =>
+        Active.sound.score.mixer.GetFloat(bus,out float gain) && Mathf.Abs(gain-GuardianAudio.Decibels(value))<.01f;
+
     IEnumerator Dodge(CoreWarden b,CoreWarden.Pattern expected)
     {
         float hp=Active.health.currentHealth;
         yield return Until(()=>b.Mode==CoreWarden.Phase.Mark,"next warning");
-        Verify(b.Attack==expected && b.Danger,"marked "+expected);
+        Verify(b.Attack==expected && b.Danger && Active.sound.Charging,"marked with audio "+expected);
         int count=0;
         do
         {
@@ -179,6 +185,12 @@ public sealed class GuardianPlayCheck : MonoBehaviour
             }
             yield return Until(()=>b.Mode==CoreWarden.Phase.Strike,"cast");
             yield return new WaitForSeconds(expected==CoreWarden.Pattern.Shock?.56f:.19f);
+            var mix=Active.sound;
+            var clips=mix.score;
+            var expectedClip=expected switch {
+                CoreWarden.Pattern.Meteors=>clips.impact, CoreWarden.Pattern.Beam=>clips.ray,
+                CoreWarden.Pattern.Shock=>clips.pulse,_=>clips.rupture };
+            Verify(!mix.Charging && mix.LastStrike==expectedClip,"strike audio "+expected);
             if (expected==CoreWarden.Pattern.Beam) Verify(b.rig.beam.gameObject.activeInHierarchy,"beam VFX");
             if (expected==CoreWarden.Pattern.Shock) Verify(b.rig.shock.gameObject.activeInHierarchy,"wave VFX");
             if (expected==CoreWarden.Pattern.Spines) Verify(b.rig.spikes[0].gameObject.activeInHierarchy,"spike VFX");
@@ -203,6 +215,7 @@ public sealed class GuardianPlayCheck : MonoBehaviour
         InputSystem.EnableDevice(keyboard);
         var mouse=InputSystem.AddDevice<Mouse>();
         InputSystem.EnableDevice(mouse);
+        GuardianMixProbe.Attach("01");
         yield return new WaitForSecondsRealtime(.95f);
         Verify(Active && Active.State==ScreenState.Title,"title");
         Verify(Active.sound.VerifyWaveforms() && Active.player.shootSound.length>Active.player.soundStartTime,"cue waveform samples and source clip");
@@ -215,10 +228,11 @@ public sealed class GuardianPlayCheck : MonoBehaviour
         yield return Press(GamepadButton.DpadDown);
         yield return Press(GamepadButton.South);
         Verify(Active.State==ScreenState.Settings,"settings navigation");
+        yield return Capture("mix");
         float original=Active.Volume;
         var side=original<.8f ? GamepadButton.DpadRight : GamepadButton.DpadLeft;
         yield return Press(side);
-        Verify(Mathf.Abs(Active.Volume-original)>.04f,"volume adjustment");
+        Verify(Mathf.Abs(Active.Volume-original)>.04f && Mixed("Master",Active.Volume),"master mixer adjustment");
         yield return Press(side==GamepadButton.DpadRight?GamepadButton.DpadLeft:GamepadButton.DpadRight);
         yield return Press(GamepadButton.DpadDown);
         float look=Active.Sensitivity;
@@ -226,6 +240,20 @@ public sealed class GuardianPlayCheck : MonoBehaviour
         yield return Press(direction);
         Verify(Mathf.Abs(look-Active.Sensitivity)>.08f,"sensitivity adjustment");
         yield return Press(direction==GamepadButton.DpadRight?GamepadButton.DpadLeft:GamepadButton.DpadRight);
+        int bus=0;
+        foreach(string label in new[]{"Music","SFX","Enemy","Ambient"})
+        {
+            yield return Press(GamepadButton.DpadDown);
+            float oldValue=Active.sound.Gain(bus);
+            bool up=oldValue<.8f;
+            yield return Press(up?GamepadButton.DpadRight:GamepadButton.DpadLeft);
+            float value=Active.sound.Gain(bus);
+            Verify(Mathf.Abs(value-oldValue)>.04f && Mixed(label,value) &&
+                Mathf.Approximately(PlayerPrefs.GetFloat("DG."+label),value),"independent mixer "+label);
+            yield return Press(up?GamepadButton.DpadLeft:GamepadButton.DpadRight);
+            Verify(Mixed(label,oldValue),"restored mixer "+label);
+            bus++;
+        }
         yield return Press(GamepadButton.East);
         yield return Press(GamepadButton.South);
         yield return SceneReady(1);
@@ -308,6 +336,7 @@ public sealed class GuardianPlayCheck : MonoBehaviour
         yield return Capture("gate");
         Place(first.gate.transform.position-V.up*1.48f);
         yield return SceneReady(2);
+        GuardianMixProbe.Attach("02");
         yield return Capture("level2");
         Verify(Active.enemies.Length==5,"five enemies");
         var chaser=Active.enemies[0];
@@ -322,6 +351,7 @@ public sealed class GuardianPlayCheck : MonoBehaviour
         Verify(Active.mission.Progress==5 && Active.mission.IsMissionCompleted,"unique kills");
         Place(Active.gate.transform.position-V.up*1.48f);
         yield return SceneReady(3);
+        GuardianMixProbe.Attach("03-contact");
         yield return Capture("level3");
         var r=Active;
         var s=r.siren;
@@ -331,11 +361,19 @@ public sealed class GuardianPlayCheck : MonoBehaviour
         yield return null;
         Verify(r.player.Quiet && !s.Tracking,"B quiet, silent outside proximity");
         Send(default);
+        yield return new WaitForSeconds(.65f);
+        Verify(r.sound.Current==GuardianAudio.Mood.Listening && r.sound.MusicLevel<r.sound.score.themeGain*.35f,
+            "soundtrack drops while listening");
         var signal=r.spawn.position;
         r.noise.EmitSound(signal,55);
         Verify(s.Tracking && (signal-s.LastSignal).sqrMagnitude<.01f,"sound investigation");
         Place(s.transform.position+V.back*2);
-        yield return new WaitForSeconds(.2f);
+        yield return Until(()=>r.sound.Charging,"siren telegraph",3);
+        Verify(r.sound.Contacts==1 && s.alertAudioSource.outputAudioMixerGroup==r.sound.score.enemy,"one spatial contact siren");
+        yield return Until(()=>r.sound.ShockReleases==1,"shockwave cue",3);
+        float afterWave=r.health.currentHealth;
+        Verify(afterWave==100-s.attackDamage && !r.sound.Charging && r.sound.PursuitWeight>.97f,"shock audio coincides with damage");
+        yield return Until(()=>r.sound.Charging,"second windup",4);
         ShotAt(s.GetComponent<CapsuleCollider>());
         Verify(s.alertAudioSource && s.alertAudioSource.spatialBlend>.5f,"siren spatial audio source");
         Verify(s.Stunned<=0 && s.Resolve==475 && s.Tracking,"single hit leaves 475");
@@ -347,18 +385,20 @@ public sealed class GuardianPlayCheck : MonoBehaviour
         r.player.transform.rotation=Quaternion.identity;
         Verify(s.Resolve==0 && s.Stunned>4.9f && !s.ApplyStrain(25),"20 hits stun without refresh");
         yield return new WaitForSeconds(.45f);
+        Verify(r.sound.Current==GuardianAudio.Mood.Stunned && !r.sound.Charging && r.sound.PursuitWeight<.2f,"stun cancels telegraph and pursuit");
         Verify(s.halo.gameObject.activeInHierarchy && s.disruption.isPlaying,"disruption visuals");
         Place(frozen+V.back*4);
         yield return Capture("pursuer");
         Place(frozen+V.back*2);
         yield return Until(()=>Time.time-at>4.65f,"stun duration");
-        Verify(s.Stunned>0 && (frozen-s.transform.position).magnitude<.08f && r.health.currentHealth==100,"no motion or attack while stunned");
+        Verify(s.Stunned>0 && (frozen-s.transform.position).magnitude<.08f && r.health.currentHealth==afterWave && r.sound.ShockReleases==1,"no motion or attack while stunned");
         Place(r.spawn.position);
         yield return new WaitForSeconds(.95f);
         Verify(Time.time-at>=5 && s.Stunned==0 && s.Resolve==500 && s.Protected>0 && !s.ApplyStrain(25),"resolve recovery and immunity");
         r.noise.EmitSound(signal,55);
         yield return new WaitForSeconds(.6f);
-        Verify((frozen-s.transform.position).magnitude>.1f,"investigation resumes during immunity");
+        Verify(!s.Tracking && r.sound.Current==GuardianAudio.Mood.Exploration && r.sound.PursuitWeight==0,
+            "V2.1 recovery and wandering ignore distant sound");
         yield return UsePoint(2);
         Verify(r.mission.Progress==0,"breaker locked");
         yield return UsePoint(0);
@@ -369,9 +409,22 @@ public sealed class GuardianPlayCheck : MonoBehaviour
         yield return null;
         yield return Press(GamepadButton.South);
         yield return SceneReady(3);
+        GuardianMixProbe.Attach("03-search");
         var p=Active.puzzle;
         Verify(Active!=r && Active.health.currentHealth==100 && Active.mission.Progress==0 && p.Fuses==0 &&
             Active.siren.Protected<=0 && !Active.gateField.activeSelf,"puzzle reset");
+        var mix=Active.sound;
+        yield return Until(()=>Active.siren.Listening,"second listening");
+        Active.noise.EmitSound(new V(0,0,-6),55);
+        yield return Until(()=>mix.PursuitWeight>.95f,"music reaches pursuit");
+        Verify(mix.Current==GuardianAudio.Mood.Pursuit,"chase cue from a distant signal");
+        yield return Until(()=>Active.siren.Searching,"investigate last position");
+        yield return new WaitForSeconds(1.05f);
+        Verify(mix.Current==GuardianAudio.Mood.Search && mix.PursuitWeight>.35f && mix.PursuitWeight<.63f &&
+            mix.Footfalls>0,"search retains reduced chase layer and spatial strides");
+        yield return Until(()=>!Active.siren.Tracking,"end chase");
+        yield return new WaitForSeconds(2.1f);
+        Verify(mix.Current==GuardianAudio.Mood.Exploration && mix.PursuitWeight<.01f,"return to exploration after real disengagement");
         for (int i=0;i<6;i++)
         {
             yield return UsePoint(i);
@@ -402,6 +455,7 @@ public sealed class GuardianPlayCheck : MonoBehaviour
         Verify(p.Left>40 && Active.gateField.activeSelf && Active.mission.Progress==8,"escape countdown and portal");
         Place(Active.gate.transform.position-V.up*1.48f);
         yield return SceneReady(4);
+        GuardianMixProbe.Attach("04");
         var b=Active.boss;
         Verify(b.Cinematic && !b.Hit(25,b.weakPoint),"arrival protected");
         yield return new WaitForSeconds(1.65f);
@@ -422,10 +476,10 @@ public sealed class GuardianPlayCheck : MonoBehaviour
         yield return Press(GamepadButton.Start);
         float remaining=b.Remaining;
         yield return new WaitForSecondsRealtime(.18f);
-        Verify(!Active.Playing && Mathf.Abs(remaining-b.Remaining)<.001f,"pause freezes boss warning");
+        Verify(!Active.Playing && AudioListener.pause && Active.sound.Charging && Mathf.Abs(remaining-b.Remaining)<.001f,"pause freezes boss warning");
         yield return Press(GamepadButton.Start);
         yield return Until(()=>b.Mode==CoreWarden.Phase.Exposed,"slam impact");
-        Verify(Active.health.currentHealth==100-b.palmDamage,"slam damage");
+        Verify(Active.health.currentHealth==100-b.palmDamage && Active.sound.LastStrike==Active.sound.score.palm,"slam damage and cue");
         float before = b.HP;
         Verify(Bullet.ApplyHit(sight.collider,25) && Mathf.Abs(before-b.HP-25*b.coreScale*b.exposedScale)<.01f,"core damage multiplier");
         var pc=Active.player;
@@ -447,18 +501,21 @@ public sealed class GuardianPlayCheck : MonoBehaviour
         for(int i=0;b.Stage==1 && i<40;i++) Bullet.ApplyHit(b.weakPoint,25);
         Verify(b.Stage==2 && b.HP>0,"phase 2");
         yield return Dodge(b,CoreWarden.Pattern.Meteors);
+        Verify(Active.sound.DrumWeight>.98f && Active.sound.ChoirWeight==0,"second stage percussion");
         yield return Dodge(b,CoreWarden.Pattern.Beam);
         yield return Dodge(b,CoreWarden.Pattern.Chain);
         for(int i=0;b.Stage==2 && i<40;i++) Bullet.ApplyHit(b.weakPoint,25);
         Verify(b.Stage==3 && b.HP>0,"phase 3");
         yield return Dodge(b,CoreWarden.Pattern.Shock);
+        Verify(Active.sound.ChoirWeight>.98f,"third stage choir");
         for (int i=0;i<50 && b.HP>0;i++) Bullet.ApplyHit(b.weakPoint,25);
         Verify(b.Cinematic && b.HP==0 && Active.Playing,"collapse before victory");
         yield return new WaitForSeconds(1.35f);
         yield return Capture("collapse");
         yield return Until(()=>Active.State==ScreenState.Victory,"victory");
-        Verify(b.HP==0 && !Active.Playing,"victory and combat stop");
+        Verify(b.HP==0 && !Active.Playing && Active.sound.VictoryStarted,"victory score and combat stop");
         yield return Capture("victory");
+        yield return new WaitForSecondsRealtime(2.5f);
         yield return null;
         yield return null;
         yield return Press(GamepadButton.South);

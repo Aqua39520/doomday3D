@@ -4390,6 +4390,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 654e4de1530806145a2249f2651d0014, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::GuardianAudio
+  score: {fileID: 11400000, guid: 5b3928bb66ad4d644a041aa8d1b56483, type: 2}
 --- !u!114 &791850253
 MonoBehaviour:
   m_ObjectHideFlags: 0

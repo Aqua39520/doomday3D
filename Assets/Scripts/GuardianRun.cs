@@ -63,7 +63,7 @@ public sealed class GuardianRun : MonoBehaviour
         GuardianInput.Connect();
         Volume = Mathf.Clamp01(PlayerPrefs.GetFloat("DG.Volume", .72f));
         Sensitivity = Mathf.Clamp(PlayerPrefs.GetFloat("DG.Look", 1), .3f, 2.5f);
-        AudioListener.volume = Volume;
+        AudioListener.volume = Volume<=0 ? 0 : 1;
         State = Level == 1 && !replay ? ScreenState.Title : ScreenState.Playing;
         replay = false;
         Time.timeScale = State == ScreenState.Playing ? 1 : 0;
@@ -112,7 +112,10 @@ public sealed class GuardianRun : MonoBehaviour
         unlockFrame = Time.frameCount + 1;
         Cursor.lockState = play ? CursorLockMode.Locked : CursorLockMode.None;
         Cursor.visible = !play;
-        AudioListener.pause = !play && next != ScreenState.Title;
+        bool title = next==ScreenState.Title || (next==ScreenState.Settings || next==ScreenState.Controls) &&
+            previousMenu==ScreenState.Title;
+        AudioListener.pause = !play && !title && next!=ScreenState.Loading;
+        sound.Screen(next);
         if (player.viewModel) player.viewModel.gameObject.SetActive(play && !(boss && boss.Cinematic));
         hud.Show(next);
     }
@@ -263,10 +266,14 @@ public sealed class GuardianRun : MonoBehaviour
                 break;
             case ScreenState.Controls: Back(); break;
             case ScreenState.Settings:
-                if (index == 2) { Back(); break; }
+                if (index == 6) { Back(); break; }
                 if (index == 0)
-                    AudioListener.volume = Volume = Mathf.Clamp01(Volume + direction * .05f);
-                else Sensitivity = Mathf.Clamp(Sensitivity + direction * .1f, .3f, 2.5f);
+                {
+                    Volume = Mathf.Clamp01(Volume + direction * .05f);
+                    sound.ApplyLevels();
+                }
+                else if(index==1) Sensitivity = Mathf.Clamp(Sensitivity + direction * .1f, .3f, 2.5f);
+                else sound.Adjust(index-2,direction);
                 PlayerPrefs.SetFloat("DG.Volume", Volume);
                 PlayerPrefs.SetFloat("DG.Look", Sensitivity);
                 PlayerPrefs.Save();
