@@ -16,13 +16,16 @@ public sealed class GuardianHUD : MonoBehaviour
     GuardianRun run;
     RectTransform hud, panel, bossFill, bossPanel, stateBar;
     Image caution;
-    Text signal;
+    Text signal, journal, dial, dialHint, recordView, acoustic;
+    RectTransform decoder, selection, noiseFill;
+    readonly RectTransform[] reticle=new RectTransform[4];
+    int cachedReserve=-1;
     Font font;
     Text task, ammo, vital, status, prompt, alert, impact, banner, bossName, header, intro, footer;
     readonly Text[] names = new Text[5];
     readonly Image[] buttons = new Image[5];
-    readonly Text[] markers = new Text[5];
-    readonly Image[] steps = new Image[5];
+    readonly Text[] markers = new Text[9];
+    readonly Image[] steps = new Image[8];
     int selected, length;
     float repeat;
     Vector2 lastMouse;
@@ -92,7 +95,7 @@ public sealed class GuardianHUD : MonoBehaviour
         Label(job,18,9,300,26,16,Teal,$"SECTOR   0{run.Level}    /    {Titles[run.Level-1]}");
         task = Label(job,18,37,310,36,20,Frost);
         for (int i=0;i<steps.Length;i++)
-            steps[i] = Block(job,18+i*60,88,53,5,Teal);
+            steps[i] = Block(job,18+i*37,88,32,5,Teal);
         var vitalPlate = Block(hud,28,-91,248,65,Ink,0,0).rectTransform;
         vital = Label(vitalPlate,15,2,220,34,19,Frost);
         legacyHealth.SetParent(vitalPlate,false);
@@ -102,8 +105,8 @@ public sealed class GuardianHUD : MonoBehaviour
         for (int i=0;i<4;i++)
         {
             float a = i*90*Mathf.Deg2Rad;
-            Block(hud,Mathf.Cos(a)*9-(i%2==0 ? 3 : 1),Mathf.Sin(a)*9-(i%2==1 ? 3 : 1),
-                i%2==0 ? 6 : 2,i%2==1 ? 6 : 2,Frost,.5f,.5f);
+            reticle[i]=Block(hud,Mathf.Cos(a)*9-(i%2==0 ? 3 : 1),Mathf.Sin(a)*9-(i%2==1 ? 3 : 1),
+                i%2==0 ? 6 : 2,i%2==1 ? 6 : 2,Frost,.5f,.5f).rectTransform;
         }
         impact = Label(hud,-30,-30,60,60,30,Red,"×",Mid,.5f,.5f);
         prompt = Label(hud,-330,60,660,40,19,Frost,"",Mid,.5f,.5f);
@@ -118,9 +121,30 @@ public sealed class GuardianHUD : MonoBehaviour
         bossName = Label(bossPanel,18,7,460,32,18,Frost);
         Block(bossPanel,18,48,464,8,new Color(.2f,.25f,.28f));
         bossFill = Block(bossPanel,18,48,464,8,Red).rectTransform;
-        bossPanel.gameObject.SetActive(run.Level==4);
+        bossPanel.gameObject.SetActive(run.Level>=3);
+        if (run.Level==3)
+        {
+            var monitor=Block(hud,-357,104,327,57,Ink,1,1).rectTransform;
+            acoustic=Label(monitor,14,3,300,31,16,Frost);
+            Block(monitor,14,37,298,6,new Color(.2f,.25f,.28f));
+            noiseFill=Block(monitor,14,37,298,6,Teal).rectTransform;
+            journal=Label(hud,40,144,300,94,16,Frost);
+        }
         for (int i=0;i<markers.Length;i++)
             markers[i] = Label(hud,0,0,140,32,16,Teal,"",Mid,.5f,.5f);
+        if (run.Level==3)
+        {
+            decoder=Block(hud,-330,-224,660,448,new Color(.016f,.052f,.075f,.99f),.5f,.5f).rectTransform;
+            Block(decoder,0,0,660,4,Teal);
+            Label(decoder,35,20,600,35,19,Teal,"SECURITY   /   B      +      事故調查授權");
+            dialHint=Label(decoder,35,61,590,46,22,Frost);
+            recordView=Label(decoder,35,124,590,112,20,Frost,"",Mid);
+            Block(decoder,35,253,590,1,Teal);
+            selection=Block(decoder,0,274,66,67,new Color(.09f,.4f,.42f)).rectTransform;
+            dial=Label(decoder,0,274,660,67,39,Color.white,"",Mid);
+            Label(decoder,0,362,660,64,17,Teal,"左右選位    /    上下調整數字     ‧     方向鍵或左搖桿\nA / Enter 驗證        B / Esc 取消",Mid);
+            decoder.gameObject.SetActive(false);
+        }
         panel = Block(canvas,0,0,0,0,new Color(.015f,.045f,.07f,.48f)).rectTransform;
         Stretch(panel);
         var rail = Block(panel,0,0,610,0,Ink).rectTransform;
@@ -129,7 +153,7 @@ public sealed class GuardianHUD : MonoBehaviour
         rail.offsetMin = Vector2.zero;
         rail.offsetMax = new Vector2(610,0);
         Block(rail,74,62,48,4,Teal);
-        Label(rail,74,75,510,32,15,Teal,"D G    /    2 0 4 2       +       生物安全局    ‧    地下研究所");
+        Label(rail,74,75,510,32,15,Teal,"D G    /    2 0 4 2       +       生物安全局    ‧    地下研究所   V2");
         header = Label(rail,70,112,506,92,55,Frost);
         intro = Label(rail,75,205,524,98,18,Frost);
         for (int i=0;i<buttons.Length;i++)
@@ -169,7 +193,7 @@ public sealed class GuardianHUD : MonoBehaviour
                 break;
             case ScreenState.Controls:
                 Populate("操作說明","左搖桿 / WASD 移動       右搖桿 / 滑鼠 轉向\n按住 L3 / Shift 奔跑       LT / 右鍵 瞄準\nRT / 左鍵 射擊      X / R 換彈      Y / E 互動","返回");
-                footer.text = "選單鍵 / Esc 暫停      彈匣 12 發，備彈無限";
+                footer.text = "B / C 輕步     Y / E 補給     選單鍵 / Esc 暫停";
                 break;
             case ScreenState.Settings:
                 Populate("系統設定","左右調整數值，設定會自動儲存。\n使用滑鼠時，點選選項左半減少、右半增加。","","","返回");
@@ -263,20 +287,47 @@ public sealed class GuardianHUD : MonoBehaviour
             vital.color = hp<=35 ? Red : Teal;
             vital.text = $"VITALS    /    {hp:000}   HP";
         }
-        int bullets = player.ReloadRemaining>0 ? -2 : player.Ammo;
-        if (cachedAmmo!=bullets)
+        bool locked=run.InputHeld;
+        if (decoder)
+        {
+            var p=run.puzzle;
+            if (decoder.gameObject.activeSelf!=p.Keypad) decoder.gameObject.SetActive(p.Keypad);
+            if (p.Keypad)
+            {
+                if (dial.text!=p.Entry) dial.text=p.Entry;
+                if (recordView.text.Length==0) recordView.text=p.Journal.TrimEnd();
+                dialHint.text=p.Hint;
+                int spacing=0;
+                if (font.GetCharacterInfo(' ',out var space,39) && font.GetCharacterInfo('0',out var zero,39))
+                    spacing=space.advance*4+zero.advance;
+                selection.anchoredPosition=new Vector2(297+(p.Cursor-1)*(spacing>0?spacing:65),-274);
+                return;
+            }
+            noiseFill.localScale=new Vector3(run.noise.Meter,1,1);
+        }
+        int bullets = player.ReloadRemaining>0 ? -Mathf.CeilToInt(player.ReloadRemaining*10) : player.Ammo;
+        if (cachedAmmo!=bullets || cachedReserve!=player.Reserve)
         {
             cachedAmmo = bullets;
-            ammo.text = bullets<0 ? "正在換彈" : $"{bullets:00}  /  12    + ∞";
+            cachedReserve=player.Reserve;
+            ammo.color=bullets>=0 && bullets<=4? Red : Teal;
+            ammo.text = bullets<0 ? $"換彈   {-bullets*.1f:0.0} s" : $"{bullets:00}   /   {cachedReserve:000}";
         }
-        impact.enabled = run.HitUntil>Time.time;
+        for (int i=0;i<4;i++)
+        {
+            var t=reticle[i];
+            if (t.gameObject.activeSelf==locked) t.gameObject.SetActive(!locked);
+            float gap=8+player.Spread*8;
+            t.anchoredPosition=new Vector2(i==0?gap-3:i==2?-gap-3:-1,i==1?-gap+3:i==3?gap+3:1);
+        }
+        impact.enabled = !locked && run.HitUntil>Time.time;
         var mission = run.mission;
         if (cachedStep!=mission.Progress)
         {
             cachedStep = mission.Progress;
             task.text = mission.IsMissionCompleted ? "封鎖解除  /  進入傳送門" :
-                run.Level==3 ? $"B 最先，A 最後      {cachedStep} / 3" :
-                run.Level==4 ? "摧毀中央核心" : $"清除感染者      {cachedStep}  /  {mission.requiredKills}";
+                run.Level==3 ? run.puzzle.Objective :
+                run.Level==4 ? "摧毀深淵魔神的核心" : $"清除感染者      {cachedStep}  /  {mission.requiredKills}";
             for (int i=0;i<steps.Length;i++)
             {
                 steps[i].enabled = i<mission.requiredKills;
@@ -291,12 +342,9 @@ public sealed class GuardianHUD : MonoBehaviour
         }
         else if (run.Level==3)
         {
-            for (int i=0;i<3;i++)
-            {
-                used++;
-                Mark(i,run.stations[i].position+Vector3.up*2.5f,i==0?"[ A ]":i==1?"[ B ]":"[ C ]",
-                    Code.IndexOf((char)('A'+i))<cachedStep ? Teal : Frost);
-            }
+            for (int i=0;i<run.puzzle.points.Length;i++)
+                if (run.puzzle.ShowMark(i))
+                    Mark(used++,run.puzzle.points[i].position+Vector3.up*2.2f,IsolationPuzzle.Labels[i],Teal);
         }
         else if (run.Level<=2 && (run.Level==1 || cachedStep>=3 || run.Elapsed>32))
         {
@@ -309,12 +357,25 @@ public sealed class GuardianHUD : MonoBehaviour
                 }
         }
 
+        if (!mission.IsMissionCompleted && !locked && (player.Reserve<player.capacity || run.NearDepot))
+        {
+            SupplyDepot best=null;
+            float distance=float.MaxValue;
+            foreach (var depot in run.depots)
+            {
+                float d=(depot.transform.position-player.transform.position).sqrMagnitude;
+                if (depot.Remaining==0 && d<distance) { distance=d; best=depot; }
+            }
+            if (best) Mark(used++,best.transform.position+Vector3.up*1.75f,"+ 補給",Teal);
+        }
         for (int i=0;i<markers.Length;i++) markers[i].enabled=i<used;
         if (Time.time < nextText) return;
         nextText = Time.time+.08f;
         banner.text = run.Elapsed<2.8f ? $"0{run.Level}    /    {Titles[run.Level-1]}" : "";
-        prompt.text = run.Level==3 && !mission.IsMissionCompleted && run.Nearby>=0 ?
-            $"[ Y / E ]    操作終端  {(char)('A'+run.Nearby)}" : "";
+        prompt.text = run.puzzle ? run.puzzle.Prompt : "";
+        var cache=run.NearDepot;
+        if (prompt.text=="" && cache && !locked)
+            prompt.text=cache.Remaining>0 ? $"補給充能  {cache.Remaining} s" : $"[ Y / E ]   補充備彈  +{cache.amount}";
         alert.text = run.NoticeUntil>Time.time ? run.Notice : "";
         status.color = Frost;
         if (run.Level==1)
@@ -323,32 +384,46 @@ public sealed class GuardianHUD : MonoBehaviour
             status.text = mission.IsMissionCompleted ? "走進青色標記的黑洞     /     選單鍵或 Esc 暫停" :
                 page==0 ? "左搖桿 / WASD 移動      右搖桿 / 滑鼠 轉向      按住 L3 / Shift 奔跑" :
                 page==1 ? "按住 LT / 右鍵 瞄準      RT / 左鍵 射擊      X / R 換彈" :
-                "Y / E 操作終端      選單鍵 / Esc 暫停      A 確認      B 返回";
+                "Y / E 互動與補給      按住 B / C 輕步      選單鍵 / Esc 暫停";
         }
         if (run.Level==2) status.text = mission.IsMissionCompleted ? "感染源已清除    /    前往出口" : "隔離大廳    /    利用設備阻隔追擊，注意兩側";
         if (run.Level==3)
         {
             var s = run.siren;
-            status.color = s.Stunned>0 ? Teal : s.Protected>0 ? Red : Frost;
-            status.text = s.Stunned>0 ? $"暈眩   {s.Stunned:0.0} s     /     趁機移動" :
-                s.Protected>0 ? $"警笛頭抗性   {s.Protected:0.0} s     /     保持距離" :
-                "警笛頭無法擊殺   /   命中可暈眩 5 秒    ‧    靠近終端按 Y / E";
+            var p = run.puzzle;
+            task.text=p.Objective;
+            journal.text=p.Authorized ? "" : p.Journal;
+            string state=s.Stunned>0 ? $"暈眩   {s.Stunned:0.0} s" : s.Protected>0 ? $"抗性   {s.Protected:0.0} s" :
+                s.Tracking ? "追蹤聲源" : s.Listening ? "正在聆聽" : "遊蕩";
+            bossName.text=$"警笛頭    /    {state}       韌性   {s.Resolve:0} / {s.maxResolve:0}";
+            bossFill.localScale=new Vector3(s.Resolve/s.maxResolve,1,1);
+            acoustic.text=$"噪音   /   {(player.Quiet?"輕步":run.noise.Meter>.5f?"已發出強音":"環境監測")}     {run.noise.Meter*100:0} %";
+            acoustic.color=run.noise.Meter>.5f ? Red : Teal;
+            status.color = p.Escape || s.Listening ? Red : s.Stunned>0 ? Teal : Frost;
+            status.text=p.Escape ? $"緊急撤離    /    封鎖倒數   {p.Left:0.0} s" :
+                p.ChargingGate ? $"同步中   {p.Charging:0.0} s     /     離開聲源，朝傳送門移動" :
+                s.Listening ? "警笛頭正在聆聽    /    停步，或按住 B / C 輕步移動" :
+                s.Stunned>0 ? "韌性耗盡    /    立即拉開距離，恢復後短時間免疫" :
+                s.Tracking ? "追蹤中    /    遠離最後的聲源，繞過隔間後放慢腳步" :
+                "警笛頭無法擊殺    /    耗盡韌性可暈眩 5 秒     ‧     B / C 輕步";
         }
         if (run.Level==4)
         {
             var b = run.boss;
-            bossName.text = $"WARDEN    /    {(b.Enraged ? "狂暴" : "核心守衛")}                        {Mathf.CeilToInt(b.HP)} HP";
-            bossFill.localScale = new Vector3(b.HP/CoreWarden.MaxHP,1,1);
+            bossName.text = $"深淵魔神   /   PHASE   0{b.Stage}    {(b.Stage==3?"狂暴":b.Stage==2?"裂變":"降臨")}       {Mathf.CeilToInt(b.HP)} HP";
+            bossFill.localScale = new Vector3(b.HP/b.maxHP,1,1);
             bool warning = b.Mode==CoreWarden.Phase.Mark;
             if (caution.gameObject.activeSelf!=warning) caution.gameObject.SetActive(warning);
             if (warning)
             {
                 caution.color = b.Danger ? new Color(.8f,.055f,.018f,.85f) : new Color(.02f,.33f,.28f,.88f);
-                signal.text = (b.Danger ? "!   立即閃避     " : "已離開紅圈     ") + b.Remaining.ToString("0.0") + "  s";
+                signal.text = (b.Danger ? "!   立即閃避     " : "已離開危險區     ") + b.Remaining.ToString("0.0") + "  s";
             }
             status.color = warning ? b.Danger ? Red : Teal : Frost;
-            status.text = warning ? $"{(b.Meteors ? "隕石雨" : "重拳")}    {b.Remaining:0.0} s    /    {(b.Danger ? "快離開紅圈！" : "已離開攻擊區")}" :
-                b.Mode==CoreWarden.Phase.Exposed ? "防護卸除    /    射擊發光核心，傷害提升" :
+            status.text = b.Mode==CoreWarden.Phase.Strike ? $"{b.AttackName}   /   避開衝擊區" :
+                warning ? $"{b.AttackName}    {b.Remaining:0.0} s    /    {(b.Danger ? b.Attack==CoreWarden.Pattern.Beam?"向左右閃避！":"快離開紅圈！" : "已離開攻擊區")}" :
+                b.Mode==CoreWarden.Phase.Exposed ?  $"防護卸除   {b.Remaining:0.0} s    /    射擊發光核心，傷害提升" :
+                b.Mode==CoreWarden.Phase.Arrival ? "偵測到空間裂隙    /    深淵魔神正在降臨" :
                 b.HP<=0 ? "核心正在崩解" : "瞄準發光核心    /    紅圈出現時向側面移動";
         }
     }

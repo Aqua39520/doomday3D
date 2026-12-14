@@ -4,7 +4,7 @@ using UnityEngine.InputSystem;
 // One project action asset, shared by the scene HUD and player.
 public static class GuardianInput
 {
-    public static InputAction Move, Look, Aim, Attack, Reload, Sprint, Interact, Pause;
+    public static InputAction Move, Look, Aim, Attack, Reload, Sprint, Interact, Pause, Quiet;
     public static InputAction Navigate, Submit, Cancel, Point, Click;
 
     public static void Connect()
@@ -20,6 +20,7 @@ public static class GuardianInput
         Sprint = player["Sprint"];
         Interact = player["Interact"];
         Reload = player["Reload"];
+        Quiet = player["Crouch"];
         Pause = player["Pause"];
         Navigate = ui["Navigate"];
         Submit = ui["Submit"];

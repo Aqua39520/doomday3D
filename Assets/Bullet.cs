@@ -34,7 +34,7 @@ public class Bullet : MonoBehaviour
         var core = other.GetComponentInParent<CoreWarden>();
         if (core) return core.Hit(amount, other);
         var siren = other.GetComponentInParent<HearingEnemyAI>();
-        if (siren) return siren.TryStun();
+        if (siren) return siren.ApplyStrain(amount);
         var enemy = other.GetComponentInParent<EnemyHealth>();
         if (enemy && enemy.enabled)
         {

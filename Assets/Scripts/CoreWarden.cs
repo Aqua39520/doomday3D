@@ -1,163 +1,189 @@
 using UnityEngine;
+using V=UnityEngine.Vector3;
+using Cue=GuardianAudio.Cue;
 
 public sealed class CoreWarden : MonoBehaviour
 {
-    public const float MaxHP = 2100;
-    public Transform halo, body, fist, tether;
+    public enum Phase { Arrival, Rest, Mark, Strike, Exposed, Collapse }
+    public enum Pattern { Palm, Spines, Meteors, Beam, Chain, Shock }
+    static readonly Pattern[][] Cycles={
+        new[]{Pattern.Palm,Pattern.Spines,Pattern.Palm,Pattern.Shock},
+        new[]{Pattern.Meteors,Pattern.Beam,Pattern.Chain,Pattern.Palm},
+        new[]{Pattern.Shock,Pattern.Beam,Pattern.Meteors,Pattern.Chain,Pattern.Palm}
+    };
+
+    [Header("V2 | 深淵魔神")]
+    [Min(100)] public float maxHP=3000;
+    [Min(1)] public float entrance=3.9f, deathTime=3;
+    [Min(.05f)] public float armour=.32f, coreScale=1.45f, exposedScale=1.52f;
+    [Tooltip("三階段蓄力秒數")] public V charge=new V(2.15f,1.9f,1.62f);
+    [Tooltip("三階段輸出秒數")] public V opening=new V(3.65f,3.25f,2.75f);
+    [Tooltip("三階段休息秒數")] public V rest=new V(1.25f,1,.65f);
+    [Min(1)] public float palmRadius=3.6f, spikeRadius=2.05f, meteorRadius=2.65f, beamWidth=3.1f, shockRadius=6.4f;
+    [Min(1)] public float palmDamage=32, spikeDamage=21, meteorDamage=26, beamDamage=30, shockDamage=32;
     public Collider weakPoint;
     public Renderer iris;
     public Material hot, exposed, struck;
-    public Transform[] circles, timers, debris;
-    public ParticleSystem burst;
-    public float HP { get; private set; } = MaxHP;
-    public enum Phase { Rest, Mark, Strike, Exposed, Collapse }
+    public AbyssRig rig;
+    public float HP { get; private set; }
     public Phase Mode { get; private set; }
-    public bool Enraged => HP <= MaxHP * .5f;
-    public bool Meteors { get; private set; }
-    public float Remaining => Mathf.Max(0, duration - clock);
+    public Pattern Attack { get; private set; }
+    public bool Cinematic => Mode==Phase.Arrival || Mode==Phase.Collapse;
+    public float Remaining => Mathf.Max(0,duration-clock);
+    public float Fraction => Mathf.Clamp01(clock/duration);
+    public int Stage => HP>maxHP*.7f?1:HP>maxHP*.3f?2:3;
+    public bool Danger => (Mode==Phase.Mark || Mode==Phase.Strike) && Inside(run.player.transform.position);
+    public int Count { get; private set; }
+    public int Hand => hand;
     public float Radius { get; private set; }
-    public bool Danger { get; private set; }
+    public readonly V[] Targets=new V[7];
+    public string AttackName => Attack switch
+    {
+        Pattern.Palm=>"魔掌重壓", Pattern.Spines=>"裂地尖刺", Pattern.Meteors=>"天火墜落",
+        Pattern.Beam=>"焚滅光束",Pattern.Chain=>"連環地刺",_=>"深淵衝擊波"
+    };
+
     GuardianRun run;
-    Vector3 home, shoulder;
-    int cycle, count;
-    float duration = 2.6f, clock, flashUntil;
-    Vector3 Target => circles[0].position;
+    int observedStage, cycle, hand, series;
+    float duration=1, clock, flashUntil;
+    bool hit;
+    void Awake() { HP=maxHP; }
 
     void Start()
     {
-        run = GuardianRun.Active;
-        home = fist.position;
-        shoulder = home + new Vector3(1.3f, 2.1f, 2);
-        Clear();
+        run=GuardianRun.Active;
+        observedStage=1;
+        rig.Initialize(this,run);
+        Enter(Phase.Arrival,entrance);
+        run.sound.Play(Cue.Roar);
+        run.player.viewModel.gameObject.SetActive(false);
     }
 
-    public bool Hit(float damage, Collider target)
+    public bool Hit(float damage,Collider target)
     {
-        if (!run || !run.Playing || HP <= 0) return false;
-        float factor = (target == weakPoint ? 1.5f : 1) * (Mode == Phase.Exposed ? 1.6f : 1);
-        HP = Mathf.Max(0, HP - damage * factor);
-        flashUntil = Time.time + .1f;
-        if (HP == 0)
+        if (!run || !run.Playing || Cinematic || damage<=0 || HP<=0) return false;
+        float scale=Mode==Phase.Exposed ? exposedScale : armour;
+        HP=Mathf.Max(0,HP-damage*scale*(target==weakPoint?coreScale:1));
+        flashUntil=Time.time+.08f;
+        if (HP<=0)
         {
-            Clear();
-            Enter(Phase.Collapse, 1.75f);
-            burst.transform.position = weakPoint.transform.position;
-            burst.Emit(120);
-            run.sound.Play(GuardianAudio.Cue.Crash);
+            rig.Clear();
+            Enter(Phase.Collapse,deathTime);
+            run.player.viewModel.gameObject.SetActive(false);
+            run.sound.Play(Cue.Roar);
+            run.sound.Play(Cue.Rift);
+            rig.Burst(weakPoint.transform.position,145);
+        }
+        else if (Stage!=observedStage)
+        {
+            observedStage=Stage;
+            cycle=0;
+            run.sound.Intensity(Stage);
+            run.sound.Play(Stage==3 ? Cue.Roar : Cue.Rift);
+            run.Notify(Stage==3?"第三階段   /   深淵狂暴":"第二階段   /   裂隙擴張",2.2f);
+            rig.Burst(weakPoint.transform.position,95);
         }
         return true;
     }
 
-    void Enter(Phase next, float seconds)
+    void Enter(Phase next,float time)
     {
-        Mode = next;
-        clock = 0;
-        duration = seconds;
+        Mode=next;
+        clock=0;
+        duration=Mathf.Max(.05f,time);
     }
 
-    void Clear()
+    void Mark(bool repeat=false)
     {
-        Danger = false;
-        foreach (var mark in circles) mark.gameObject.SetActive(false);
-        foreach (var rock in debris) rock.gameObject.SetActive(false);
-    }
-
-    void Mark()
-    {
-        Meteors = ++cycle % 2 == 0;
-        Radius = Meteors ? 2.35f : Enraged ? 3.4f : 3;
-        count = Meteors ? Enraged ? 5 : 3 : 1;
-        Vector3 center = run.player.transform.position;
-        center.y = .04f;
-        for (int i=0; i<count; i++)
+        if (!repeat)
         {
-            Vector3 offset = i == 0 ? Vector3.zero :
-                Quaternion.Euler(0, cycle*23 + (i-1)*360f/(count-1), 0) * Vector3.forward * 5.7f;
-            circles[i].position = center + offset;
-            circles[i].localScale = new Vector3(Radius, 1, Radius);
-            circles[i].gameObject.SetActive(true);
-            if (Meteors)
-            {
-                debris[i].gameObject.SetActive(true);
-                debris[i].position = circles[i].position + Vector3.up * 11;
-            }
+            var cycleList=Cycles[Stage-1];
+            Attack=cycleList[cycle++%cycleList.Length];
+            series=Attack==Pattern.Chain ? Stage==3?3:2 : 1;
+            if (Attack==Pattern.Palm) hand=1-hand;
         }
-        Danger = Overlaps();
-        run.sound.Play(GuardianAudio.Cue.Warning);
-        Enter(Phase.Mark, Enraged ? 1.42f : 1.92f);
+        var center=run.player.transform.position;
+        center.y=.062f;
+        Count=Attack switch { Pattern.Meteors=>Stage==3?7:5,Pattern.Spines=>5,Pattern.Chain=>3,_=>1 };
+        Radius=Attack switch
+        {
+            Pattern.Palm=>palmRadius,Pattern.Meteors=>meteorRadius,Pattern.Beam=>beamWidth*.5f,
+            Pattern.Shock=>Stage==3?shockRadius:shockRadius*.8f,_=>spikeRadius
+        };
+        Targets[0]=center;
+        for(int i=1;i<Count;i++)
+        {
+            float theta=Attack==Pattern.Meteors?cycle*33+(i-1)*360f/(Count-1):series*26+(i-1)*360f/(Count-1);
+            Targets[i]=center+Quaternion.Euler(0,theta,0)*V.forward*(Radius*2.17f);
+        }
+        float windup=charge[Stage-1];
+        if (repeat) windup=1.18f;
+        if (Attack==Pattern.Shock) windup=Mathf.Max(windup,Radius/3.8f+.33f);
+        Enter(Phase.Mark,Mathf.Max(1.1f,windup));
+        run.sound.Play(Cue.Charge);
+        rig.Prepare();
     }
 
-    bool Overlaps()
+    bool Inside(V p)
     {
-        Vector3 p = run.player.transform.position;
-        p.y = .04f;
-        for (int i=0; i<count; i++)
-            if ((circles[i].position-p).sqrMagnitude <= Radius*Radius) return true;
+        if (Attack==Pattern.Beam) return Mathf.Abs(p.x-Targets[0].x)<=Radius;
+        p.y=Targets[0].y;
+        for(int i=0;i<Count;i++)
+            if ((Targets[i]-p).sqrMagnitude<=Radius*Radius) return true;
         return false;
+    }
+
+    void Resolve()
+    {
+        if (hit || !Inside(run.player.transform.position)) return;
+        if (Attack==Pattern.Shock)
+        {
+            V p=run.player.transform.position;
+            p.y=Targets[0].y;
+            if ((p-Targets[0]).magnitude>Radius*Fraction+.22f) return;
+        }
+        hit=true;
+        run.health.TakeDamage(Attack switch{
+            Pattern.Palm=>palmDamage,Pattern.Meteors=>meteorDamage,Pattern.Beam=>beamDamage,
+            Pattern.Shock=>shockDamage,_=>spikeDamage
+        });
     }
 
     void Strike()
     {
-        Enter(Phase.Strike, .48f);
-        run.sound.Play(GuardianAudio.Cue.Crash);
-        for (int i=0;i<count;i++)
-        {
-            burst.transform.position = circles[i].position + Vector3.up*.16f;
-            burst.Emit(42);
-        }
-        if (Overlaps()) run.health.TakeDamage(Meteors ? 28 : 35);
+        hit=false;
+        Enter(Phase.Strike,Attack==Pattern.Shock?.89f:Attack==Pattern.Beam?.74f:.54f);
+        rig.Impact();
+        run.player.Shake(Attack==Pattern.Beam?.42f:.9f,.36f);
+        run.sound.Play(Attack==Pattern.Beam?Cue.Beam:Attack==Pattern.Shock?Cue.Tremor:Cue.Crash);
+        Resolve();
     }
 
     void Update()
     {
         if (!run.Playing) return;
-        clock += Time.deltaTime;
-        float u = Mathf.Clamp01(clock/duration);
-        halo.Rotate(0, 0, (Enraged ? 48 : 19) * Time.deltaTime);
-        iris.sharedMaterial = Time.time < flashUntil ? struck : Mode == Phase.Exposed ? exposed : hot;
-        if (Mode == Phase.Collapse)
+        clock+=Time.deltaTime;
+        iris.sharedMaterial=Time.time<flashUntil?struck:Mode==Phase.Exposed?exposed:hot;
+        rig.Animate();
+        if (Mode==Phase.Strike && (Attack==Pattern.Beam || Attack==Pattern.Shock)) Resolve();
+        if (Remaining>0) return;
+        switch(Mode)
         {
-            body.localPosition = Vector3.down * (u*u * 13);
-            fist.position += Vector3.down * (9 * Time.deltaTime);
-            tether.position += Vector3.down * (9 * Time.deltaTime);
-            if (u >= 1) run.Victory();
-            return;
-        }
-        body.localPosition = Vector3.up * (.17f * Mathf.Sin(Time.time * 1.6f));
-        switch (Mode)
-        {
-            case Phase.Rest:
-                if (u>=1) Mark();
+            case Phase.Arrival:
+                run.player.playerCamera.localRotation=Quaternion.identity;
+                run.player.viewModel.gameObject.SetActive(true);
+                Enter(Phase.Rest,1.5f);
                 break;
-            case Phase.Mark:
-                Danger = Overlaps();
-                float fall = Mathf.InverseLerp(.73f, 1, u);
-                for (int i=0;i<count;i++)
-                {
-                    timers[i].localScale = Vector3.one * Mathf.Max(.04f, 1-u);
-                    if (Meteors)
-                    {
-                        debris[i].position = circles[i].position + Vector3.up * (11 - 10.5f*fall*fall);
-                        debris[i].Rotate(95*Time.deltaTime, 70*Time.deltaTime, 0);
-                    }
-                }
-                if (!Meteors)
-                    fist.position = Vector3.Lerp(home, Target + Vector3.up*(8 - 7.1f*fall*fall),
-                        Mathf.SmoothStep(0,1,u*2));
-                if (u>=1) Strike();
-                break;
+            case Phase.Rest: Mark(); break;
+            case Phase.Mark: Strike(); break;
             case Phase.Strike:
-                if (!Meteors) fist.position = Vector3.Lerp(Target + Vector3.up*.9f, home, u*u);
-                else for (int i=0;i<count;i++) debris[i].position = circles[i].position + Vector3.up*(.5f-u*2);
-                if (u>=1) { Clear(); Enter(Phase.Exposed, Enraged ? 1.35f : 2); }
+                rig.Clear();
+                if (--series>0) { Mark(true); break; }
+                run.sound.Play(Cue.Ready);
+                Enter(Phase.Exposed,opening[Stage-1]);
                 break;
-            case Phase.Exposed:
-                if (u>=1) Enter(Phase.Rest, Enraged ? .55f : 1.1f);
-                break;
+            case Phase.Exposed: Enter(Phase.Rest,rest[Stage-1]); break;
+            case Phase.Collapse: run.Victory(); break;
         }
-        Vector3 axis = fist.position-shoulder;
-        tether.position = shoulder + axis*.5f;
-        tether.up = axis;
-        tether.localScale = new Vector3(.55f,axis.magnitude*.5f,.55f);
     }
 }

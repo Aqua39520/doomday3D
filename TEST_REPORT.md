@@ -1,6 +1,10 @@
 # 測試與驗收
 
-**最終狀態**　Unity Play Mode、Windows 建置與封裝載入皆通過。以下按執行順序記錄，早期測試的失敗已在最後一輪複驗。
+## V2 交付摘要
+
+四個正式關卡通過結構檢查，Play Mode 日誌共 100 行 DG PASS，結束時 errors=0。Windows x64 建置成功，執行檔載入四關均 ready=True。ZIP 共 201 個項目，逐項 SHA-256 一致。[V2 遊玩驗收](#v2-最終-play-mode-驗收) 與文末的 Windows 結果列出證據和限制。以下保留上一版的測試紀錄。
+
+**V1 歷史紀錄**　Unity Play Mode、Windows 建置與封裝載入皆通過。以下按執行順序記錄，早期測試的失敗已在最後一輪複驗。
 
 ## 2026-12-14 初始盤點
 - Git 實查工作目錄與分支為指定的末日守護 / final，原追蹤檔無工作區差異。Unity 6000.6.4f1 及 Windows Standalone 支援已在本機。
@@ -51,3 +55,43 @@ GuardianWindows.log 首次建置成功。GuardianPackage.log 四關 ready=True�
 - 只經設定或程式檢查的項目包括跨程式重啟後讀回偏好、不同廠牌手把熱插拔、離開按鈕與長時間資源使用。警笛頭抗性期 7 秒與瞄準靈敏度曲線未逐點計時或量測。未直接量測 1080p 連續幀率，不能據此宣稱穩定 60 FPS。
 - 原傳送門 Shader Graph 有負值 pow 的潛在警告，原 TextMeshPro 行動版材質有過時 pragma 提示。皆未阻止建置，傳送門已做相機畫面檢查。無新增外部套件或付費素材。
 - 實機流程及操作見 [DEMO_GUIDE.md](DEMO_GUIDE.md)。Logs 與 Builds 屬 Git 忽略路徑，請獨立保存或交付 ZIP。在別台電腦只拉原始碼時需重新建置。
+
+## V2 控制、追蹤及解謎
+基線為 final / 6c7ed17，工作區乾淨。V1 ZIP SHA-256 為 39DC2979D0601FC11C6C54DA93BB0669521A0A312C58FD3719C2EF620D897A63，另記錄 210 個 V1 成品檔案雜湊。此階段待整合驗收。
+
+## V2 正式場景整合與初次實測
+第一次批次 V2Play1 發現程序網格函式的材質和位置引數錯序，已更正。V2Play2 四關結構與導航、85 行 DG PASS、DG CHECK RESULT PASS errors=0，結束碼 0。使用虛擬輸入、檢查點移位、測試射線和傷害注入。此時尚未做 V2 Windows 建置。
+
+## V2 畫面和操作複驗
+Logs/V2Play3.log 的 97 行 DG PASS 包括以角色實際衝刺避開地刺、隕石、光束、連環地刺及衝擊波。確認暫停、掌擊扣血和勝利流程。渲染檢閱發現舊光束與拖尾過於平面，已新增兩種動態材質，待最後一輪複驗。
+
+## V2 最終 Play Mode 驗收
+
+Unity 6000.6.4f1、Direct3D 11、NVIDIA GeForce RTX 4050 Laptop GPU。Logs/V2Play4.log 記錄 4 次 CAMPAIGN PASS、100 行 DG PASS 和 DG CHECK RESULT PASS errors=0。此數字包含每次載入與相同檢查點的重試。摘要位於 Builds/ReviewV2/PlayMode.txt，另保留 19 張相機截圖。
+
+|範圍|已實際檢查|
+|---|---|
+|結構和重新執行|直接重開四個正式場景。驗證 Build Settings 順序、單一相機及玩家、UI、必要引用和可見失效 MonoBehaviour 引用。前三關 NavMesh 可自出生點到關鍵物件、補給和出口。第四關檢查網格、弱點視線、特效引用與七個自製 Shader。32 個新素材或腳本附有各自的 .meta，新增檔案間未見重複 GUID。|
+|輸入與前兩關|虛擬鍵鼠和手把測試選單、設定調整、瞄準、奔跑、轉向、暫停及返回。隔牆攻擊和射線遭阻擋，移除掩體後玩家受傷，RT 命中。測試連發數與擴散、換彈時間和備彈轉移、補給與重取冷卻。第一關鎖門、完成及傳送，第二關五名敵人、移動與不重複計數。|
+|警笛頭|聆聽期間安靜不觸發、B 輕步、聲源記憶、空間音源。測試射線命中後 475，19 發剩 25，第 20 發觸發暈眩，不能刷新。檢查特效、約 4.65 秒後仍靜止且未造成傷害，超過 5 秒恢復 500、暫時免疫、能再追蹤。|
+|第三關解謎|未收集保險絲時無法開電。取走一顆後死亡、手把重試，滿血、重置進度及門鎖。測試靠近八個節點操作、資料檢索、取消、錯誤警報，從實際日誌讀取號碼後以虛擬手把按時間逆序解碼、同步、撤離計時開始及傳送。|
+|魔神戰|登場期間保護、預警、暫停凍結和掌擊扣 32 HP。由玩家視角調整滑鼠並按下 RT，消耗一發，虛弱核心命中約 55.1 HP。三階段轉換，使用左搖桿與 L3 經 CharacterController 跑出地刺、隕石、光束、兩波連刺及衝擊波，以上閃避都未扣血。檢查粒子、地面預警、光束、崩解、勝利、返回標題。|
+|美術與音訊|檢閱魔神、裂隙、警笛頭、密碼盤、地刺、隕石尾焰、光束、衝擊波和結局相機畫面。檢查合成的 17 段提示與特效音 PCM 讀回有能量且取樣數值有效、射擊音檔長度可用、環境音源迴圈綁定。|
+
+### V2 限制
+
+- 此為程式驅動的 Play Mode 流程。部分移動採檢查點定位，部分擊殺、韌性與轉階採近距離測試射線或直接呼叫傷害介面。未逐段以一般速度從頭走到尾，不能將通關時間當作玩家遊戲時長。
+- 4 秒恢復保護的完整邊界、耗盡備彈再補充、撤離逾時死亡、狂暴的第三次連刺、重開遊戲後的偏好保存與各廠牌手把熱插拔只經程式或設定檢查，未逐一走完。未做長時間壓力測試。
+- 主角射擊使用專案原音檔。魔神為自製網格與程序動作，吼叫、警笛、能量及環境聲以合成音為主。尚未做真人混音、實體手把全程試玩或連續 1080p FPS 量測。1280×720 相機截圖因暫時改用相機空間 Canvas，字體清晰度與實際 Overlay 不同。
+
+## V2 Windows 建置與交付驗收
+
+|驗收項目|實測結果|
+|---|---|
+|Windows x64|Logs/V2Windows.log 再次開啟四個關卡通過，七種 Guardian Shader 進入編譯。Build Finished, Result: Success. 和 CAMPAIGN BUILD PASS 228560727。|
+|獨立程式|執行 Builds/WindowsV2/DoomsdayGuardian3D-V2.exe，帶 -batchmode -guardian-check 和 1920×1080 視窗參數。Logs/V2Package.log 四關 ready=True，DG PACKAGE RESULT errors=0，程序回傳 0。只檢查場景逐一載入、玩家、輸入、導航、補給、第三關謎題與韌性、第四關 HP、煙霧及火星等初始化。完整通關測試在 Editor 執行。|
+|打包|Builds/DoomsdayGuardian3D-V2-Windows-x64.zip 大小 83,243,588 bytes。排除 Unity 的備份資料夾。讀回比對 200 個遊戲檔和 DEMO_GUIDE.md，所有 SHA-256 相符。ZIP SHA-256 為 F84BE327C694D1DDA3CD2956C7FE599DA6F9F1682DC7A86FE0D5D3D6ED3AF482。|
+|保留 V1|建置後比對 Builds/V1-preservation.sha256，Windows 和 Review 共 210 份檔案沒有差異。V1 ZIP SHA-256 仍為 39DC2979D0601FC11C6C54DA93BB0669521A0A312C58FD3719C2EF620D897A63。|
+|未阻擋建置的警告|既有 SG_BlackHolePortal 的 pow 負值提醒，以及 TextMeshPro/Mobile/Distance Field 的舊版 pragma 提示。沒有 C# 或 Shader 編譯錯誤。保留原團隊這兩個資產。|
+
+摘要在 Builds/ReviewV2/WindowsBuild.txt 和 WindowsPlayer.txt。操作及驗收路徑見 [DEMO_GUIDE.md](DEMO_GUIDE.md)。

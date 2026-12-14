@@ -37,7 +37,7 @@ public class EnemyHealth : MonoBehaviour
     public void TakeDamage(int damage)
     {
         if (isDead || damage <= 0) return;
-        if (TryGetComponent<HearingEnemyAI>(out var siren)) { siren.TryStun(); return; } // 已經死了就不再扣血
+        if (TryGetComponent<HearingEnemyAI>(out var siren)) { siren.ApplyStrain(damage); return; } // 已經死了就不再扣血
 
         currentHealth -= damage;
         if (aiScript) aiScript.Alert();

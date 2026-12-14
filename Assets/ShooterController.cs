@@ -42,8 +42,36 @@ public class ShooterController : MonoBehaviour
 
     private Coroutine soundCoroutine;
 
-    public const int Capacity = 12;
-    public int Ammo { get; private set; } = Capacity;
+    [Header("V2 | 射擊平衡")]
+    [Min(1)] public float damage = 25;
+    [Min(.08f)] public float shotInterval = .25f;
+    [Min(1)] public int capacity = 20;
+    [Min(.25f)] public float reloadDuration = 1.8f;
+    [Min(0)] public int startingReserve = 40;
+    [Min(1)] public int maxReserve = 80;
+    [Range(.1f,4)] public float recoil = .94f;
+    [Range(.1f,5)] public float maxSpread = 2.1f;
+    [Min(.05f)] public float spreadRecovery = 1.25f;
+    [Range(.1f,1)] public float aimSpreadFactor = .34f;
+    [Min(1)] public float shotNoise = 42;
+    public int Ammo { get; private set; }
+    public int Reserve { get; private set; }
+    public float Dispersion { get; private set; }
+    public bool Quiet { get; private set; }
+    public float Spread => (.085f + Dispersion) * (Aiming ? aimSpreadFactor : 1);
+    public int Supply(int amount)
+    {
+        int added=Mathf.Clamp(amount,0,Mathf.Max(0,maxReserve-Reserve));
+        Reserve+=added;
+        return added;
+    }
+    float climb, shake, shakePower;
+    PlayerSoundEmitter emitter;
+    public void Shake(float magnitude, float seconds)
+    {
+        shake=Mathf.Max(shake,seconds);
+        shakePower=Mathf.Max(shakePower,magnitude);
+    }
     public float ReloadRemaining => Mathf.Max(0, loadedAt - Time.time);
     public bool Aiming { get; private set; }
     public Camera View => camComponent;
@@ -52,7 +80,7 @@ public class ShooterController : MonoBehaviour
     float loadedAt, nextShot, kick, stride;
     GameObject flash;
     ParticleSystem[] sparks;
-    float damage = 25f;
+
 
     void Start()
     {
@@ -68,7 +96,9 @@ public class ShooterController : MonoBehaviour
         if (animator) animator.applyRootMotion = false;
         camComponent.fieldOfView = normalFOV;
         if (viewModel) restPosition = viewModel.localPosition;
-        if (bulletPrefab && bulletPrefab.TryGetComponent<Bullet>(out var bullet)) damage = bullet.damage;
+        Ammo=capacity;
+        Reserve=Mathf.Clamp(startingReserve,0,maxReserve);
+        emitter=GetComponent<PlayerSoundEmitter>();
         if (muzzleFlashPrefab && muzzlePoint)
         {
             flash = Instantiate(muzzleFlashPrefab, muzzlePoint);
@@ -91,7 +121,7 @@ public class ShooterController : MonoBehaviour
     void Update()
     {
         var run = GuardianRun.Active;
-        if (run && !run.Playing) return;
+        if (run && (!run.Playing || run.InputHeld)) return;
         if (!run && GuardianInput.Pause.WasPressedThisFrame()) Cursor.lockState = CursorLockMode.None;
         if (Cursor.lockState != CursorLockMode.Locked && !run)
         {
@@ -101,14 +131,17 @@ public class ShooterController : MonoBehaviour
 
         if (loadedAt > 0 && Time.time >= loadedAt)
         {
-            Ammo = Capacity;
+            int transferred = Mathf.Min(capacity - Ammo, Reserve);
+            Ammo += transferred;
+            Reserve -= transferred;
             loadedAt = 0;
             if (run) run.sound.Play(GuardianAudio.Cue.Ready);
         }
-        if (loadedAt == 0 && Ammo < Capacity &&
+        if (loadedAt == 0 && Ammo < capacity && Reserve > 0 &&
             (GuardianInput.Reload.WasPressedThisFrame() || Ammo == 0 && Time.time >= nextShot))
         {
-            loadedAt = Time.time + 1.35f;
+            loadedAt = Time.time + reloadDuration;
+            if (emitter) emitter.EmitSound(transform.position,6);
             if (run) run.sound.Play(GuardianAudio.Cue.Load);
         }
         Aiming = GuardianInput.Aim.IsPressed() && loadedAt == 0;
@@ -116,11 +149,23 @@ public class ShooterController : MonoBehaviour
                      * (run ? run.Sensitivity : 1);
         transform.Rotate(0, view.x, 0);
         pitch = Mathf.Clamp(pitch - view.y, minPitch, maxPitch);
-        playerCamera.localRotation = Quaternion.Euler(pitch, 0, 0);
+        climb=Mathf.MoveTowards(climb,0,Time.deltaTime*recoil*3.4f);
+        float tremor=0;
+        if (shake>0)
+        {
+            shake-=Time.deltaTime;
+            tremor=shakePower*Mathf.Clamp01(shake*5);
+            if (shake<=0) shakePower=0;
+        }
+        playerCamera.localRotation = Quaternion.Euler(pitch-climb + Mathf.Sin(Time.time*91)*tremor,
+            Mathf.Cos(Time.time*71)*tremor*.45f,Mathf.Sin(Time.time*57)*tremor*.62f);
         var input = Vector2.ClampMagnitude(GuardianInput.Move.ReadValue<Vector2>(), 1);
-        bool running = !Aiming && GuardianInput.Sprint.IsPressed() && input.sqrMagnitude > .01f;
+        Quiet = GuardianInput.Quiet.IsPressed();
+        bool running = !Quiet && !Aiming && GuardianInput.Sprint.IsPressed() && input.sqrMagnitude > .01f;
+        Dispersion = Mathf.MoveTowards(Dispersion, running ? maxSpread*.8f : input.magnitude*.29f,
+            Time.deltaTime * (running ? 5 : spreadRecovery));
         Vector3 velocity = (transform.right * input.x + transform.forward * input.y)
-                           * (running ? runSpeed : walkSpeed) * (Aiming ? .67f : 1);
+                           * (running ? runSpeed : walkSpeed) * (Quiet ? .42f : Aiming ? .67f : 1);
         if (controller.isGrounded && verticalVelocity < 0) verticalVelocity = -2;
         verticalVelocity = Mathf.Max(-28, verticalVelocity + gravity * Time.deltaTime);
         velocity.y = verticalVelocity;
@@ -135,11 +180,15 @@ public class ShooterController : MonoBehaviour
 
         if (GuardianInput.Attack.IsPressed() && Time.time >= nextShot && Ammo > 0 && loadedAt == 0)
         {
-            nextShot = Time.time + .205f;
+            nextShot = Time.time + shotInterval;
             Ammo--;
             kick = .045f;
             if (animator && animator.runtimeAnimatorController) animator.SetTrigger("Shoot");
             FireWeapon();
+            climb=Mathf.Min(climb+recoil*(Aiming?.57f:1),recoil*2.15f);
+            Dispersion=Mathf.Min(maxSpread,Dispersion+maxSpread*.33f);
+            if (emitter) emitter.EmitSound(transform.position,shotNoise);
+            if (Ammo+Reserve==0 && run) run.Notify("彈藥耗盡   /   靠近青色補給站按 Y 或 E",3);
         }
 
         if (viewModel)
@@ -147,7 +196,7 @@ public class ShooterController : MonoBehaviour
             kick = Mathf.MoveTowards(kick, 0, Time.deltaTime * .4f);
             stride += Time.deltaTime * input.magnitude * (running ? 13 : 8);
             var bob = new Vector3(Mathf.Sin(stride), Mathf.Cos(2*stride), 0) * input.magnitude * .007f;
-            var offset = new Vector3(0, -.19f * Mathf.Sin(ReloadRemaining / 1.35f * Mathf.PI), -kick);
+            var offset = new Vector3(0, -.19f * Mathf.Sin(ReloadRemaining / reloadDuration * Mathf.PI), -kick);
             var pose = Aiming ? new Vector3(.022f, -.161f, restPosition.z + .045f) : restPosition + bob;
             viewModel.localPosition = Vector3.Lerp(viewModel.localPosition, pose + offset, Time.deltaTime * 22);
         }
@@ -161,7 +210,8 @@ public class ShooterController : MonoBehaviour
             soundCoroutine = StartCoroutine(PlaySoundSegmentRoutine());
         }
         if (flash) foreach (var p in sparks) p.Play(false);
-        var ray = camComponent.ViewportPointToRay(new Vector3(.5f,.5f,0));
+        Vector2 offset = Random.insideUnitCircle * Mathf.Tan(Spread*Mathf.Deg2Rad);
+        var ray = new Ray(playerCamera.position,playerCamera.TransformDirection(new Vector3(offset.x,offset.y,1).normalized));
         // The camera starts inside the controller. Ignore the player's layer as well.
         if (Physics.Raycast(ray, out var hit, 110f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
         {

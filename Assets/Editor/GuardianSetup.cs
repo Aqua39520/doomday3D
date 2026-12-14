@@ -75,8 +75,15 @@ public static partial class GuardianSetup
                         PrefabUtility.RecordPrefabInstancePropertyModifications(agent);
                         changed=true;
                     }
-                    if (level==4 && current.boss && FitCore(current.boss)) changed=true;
-                    if (changed) EditorSceneManager.SaveScene(scene);
+                    run=current;
+                    map=current.transform.Find("Laboratory | navigation");
+                    if (!current.transform.Find("V2 | Containment"))
+                    {
+                        UpgradeV2();
+                        changed=true;
+                    }
+                    changed |= FinishV2();
+                    if (changed && !EditorSceneManager.SaveScene(scene)) throw new IOException(path);
                     continue;
                 }
                 if (exists && level==4) throw new InvalidOperationException("Unrecognized Core scene. Preserving it.");
@@ -129,9 +136,11 @@ public static partial class GuardianSetup
                 }
                 Player();
                 Actors();
-                if (level<4) Portal(); else Warden();
+                if (level<4) Portal();
                 Lighting();
                 DetailPass();
+                UpgradeV2();
+                FinishV2();
                 foreach (var root in scene.GetRootGameObjects())
                     foreach (var c in root.GetComponentsInChildren<Component>(true))
                         if (c && PrefabUtility.IsPartOfPrefabInstance(c))

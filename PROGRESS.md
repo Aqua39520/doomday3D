@@ -1,6 +1,14 @@
 # 開發進度
 
-## 基線
+## 目前交付版本為 V2
+
+已在 final / 6c7ed17 的本機工作區完成四關、Unity Play Mode、Windows x64 建置與獨立程式啟動驗收。可從 [展示及操作指南](DEMO_GUIDE.md) 開始。V1 段落為歷史進度。
+
+- 直接執行 Builds/WindowsV2/DoomsdayGuardian3D-V2.exe，對外交付用 Builds/DoomsdayGuardian3D-V2-Windows-x64.zip。Inspector 無需手動補綁。
+- Builds/ReviewV2 保存 19 張相機圖與最後一輪測試摘要。Logs/V2Play4.log、V2Windows.log、V2Package.log 是原始證據。建置與日誌資料夾不進 Git。
+- 待展示筆電人工操作的項目為實體手把、聲音與難度、連續 1080p 幀率和長時間遊玩。詳見 [測試報告](TEST_REPORT.md)。未提交或推送。
+
+## V1 基線
 - 2026-12-14 已確認 final，起點 9339006。原建置只列 SampleScene，缺少第四關。已盤點 Input Actions、前三關、Prefab、AI、射擊、任務及傳送。
 - 下一步以 Unity 取得場景碰撞及實際尺寸，整合 P0 至 P2。優先解決錯誤命中介面、只記錄日誌的攻擊和多重角色。
 
@@ -25,5 +33,18 @@ Play5 重新通關。已檢查相機渲染，進行 Windows 建置及封裝載�
 ## P4 封裝與邊界測試
 首版 Windows 成功。修正載入時序與首領外殼遮擋後需重跑，以最後一輪為準。
 
-## P4 最終結果
+## V1 P4 最終結果
 完成 final 本機正式四關、Unity Play Mode、Windows x64 建置及封裝載入。直接使用 Builds/Windows/DoomsdayGuardian3D.exe，或完整解壓 Builds/DoomsdayGuardian3D-Windows-x64.zip。無需 Inspector 綁定。未提交或推送。後續以實體手把人工跑完一輪，聽音量、檢驗手感及量測 1080p 幀時間。展示順序見 DEMO_GUIDE.md。
+
+## V2 控制、追蹤及解謎
+沿用正式場景，程式與升級工具已接入第三關新規則。下一步建立魔神、場地及介面後整體編譯。
+
+## V2 正式場景整合與初次實測
+四關已套用 V2。原四個 Scene 直接儲存，前三關重烘導航。已跑到勝利並返回主選單，後續檢查演出、異常路徑與獨立版。
+
+## V2 畫面和操作複驗
+接續確認四份場景與既有修改均在。V2Play3 已通過。追加波形、光束與玩家弱點命中複驗，待 Windows 成品驗收。
+
+## V2 交付完成
+
+最終驗收有 100 行 DG PASS，四個 Windows 場景均 ready=True。ZIP 逐項驗證 200 個遊戲檔及一份操作指南，V1 的 210 個原檔及舊 ZIP 未變動。

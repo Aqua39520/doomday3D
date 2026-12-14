@@ -20,11 +20,11 @@ public class HearingEnemyAI : MonoBehaviour
     public float messageDisplayTime = 3.0f;
 
     [Header("定時聆聽動作與聽力設定")]
-    public bool unlimitedHearingRange = true;     // 聆聽時段內是否無限聽力範圍
+    public bool unlimitedHearingRange = false;     // 聆聽時段內是否無限聽力範圍
     public float wanderDuration = 10.0f;         // 遊蕩幾秒後，停下來做聆聽動作
     public float listenActionDuration = 3.0f;    // 每次停下來做聆聽動作的秒數（只有這段時間會聽聲音）
     public float investigateDuration = 2.0f;       // 抵達聲源點後停留幾秒再繼續遊蕩
-    public float directSenseRange = 18.0f;         // 靠近玩家此範圍內，直接感知並加速衝過去攻擊
+    public float directSenseRange = 2.5f;         // 靠近玩家此範圍內，直接感知並加速衝過去攻擊
     public string listenTriggerName = "";          // 可選：若 Animator 有專屬聆聽 Trigger 可填名稱，留空則以 Speed = 0 停下聆聽
 
     [Header("持續遊蕩設定")]
@@ -47,7 +47,8 @@ public class HearingEnemyAI : MonoBehaviour
     public float shockwaveExpandSpeed = 75f;
     public float shockwaveDuration = 0.6f;
     [Range(0.05f, 1f)]
-    public float shockwaveHeightRatio = 0.15f;
+    public float shockwaveHeightRatio = 0.30f;
+    public float shockwaveSpawnHeight = 1.5f;
     public float shockwaveSpawnDelay = 0.6f;
     public bool useAnimationEvent = false;
     public float attackCooldown = 2.0f;
@@ -63,538 +64,276 @@ public class HearingEnemyAI : MonoBehaviour
     public AudioClip alertScreamClip;
     public float screamCooldown = 4f;
 
-    private NavMeshAgent agent;
-    private Animator animator;
+    [Header("V2 | 韌性及聲音追蹤")]
+    [Min(1)] public float maxResolve=500;
+    [Min(.1f)] public float stunDuration=5, immunity=4, memory=4;
+    [Min(1)] public float listenBoost=2;
+    public ParticleSystem disruption;
+    public Transform halo;
+    public Light overload;
+    public float Resolve { get; private set; }
+    public float Stunned => Mathf.Max(0,resumeAt-Time.time);
+    public float Protected => Mathf.Max(0,shieldUntil-Time.time);
+    public bool Listening => Stunned<=0 && !chasing && Time.time<listenUntil;
+    public bool Tracking => chasing && Stunned<=0;
+    public Vector3 LastSignal { get; private set; }
+    NavMeshAgent agent;
+    Animator animator;
+    GuardianRun run;
+    float resumeAt,shieldUntil,listenUntil,listenNext,rememberUntil,nextPath,windup,nextAttack,flash,nextHowl;
+    bool chasing;
+    float searchUntil;
+    public bool Searching => chasing && searchUntil > 0 && Stunned <= 0;
+    Transform spine;
+    Quaternion slump = Quaternion.identity;
+    GameObject wave;
+    float waveTime,resetFx;
 
-    private bool isSystemActive = false;      // 暖機延遲結束後為 true
-    private bool isInListenAction = false;    // true = 正在做「聆聽動作」且會聽聲音；false = 不在聆聽時段
-    private bool hasHeardSound = false;
-    private float wanderCycleTimer = 0f;
-    private float listenActionTimer = 0f;
-    private Vector3 investigatedPos;
-    private Vector3 wanderTargetPos;
-    private float wanderTimer = 0f;
-    private float investigateTimer = 0f;
-    private float screamTimer = 99f;
-    private float attackTimer = 99f;
-    private Coroutine messageClearRoutine;
-    private Coroutine shockwaveRoutine;
-
-    float resumeAt, vulnerableAt, nextRepath;
-    public float Stunned => Mathf.Max(0, resumeAt - Time.time);
-    public float Protected => Mathf.Max(0, vulnerableAt - Time.time);
-    public bool TryStun()
+    void Awake()
     {
-        if (!isActiveAndEnabled || Protected > 0 || (GuardianRun.Active && !GuardianRun.Active.Playing)) return false;
-        resumeAt = Time.time + 5;
-        vulnerableAt = resumeAt + 7;
-        if (shockwaveRoutine != null) StopCoroutine(shockwaveRoutine);
-        attackTimer = 0;
-        if (agent && agent.isOnNavMesh)
-        {
-            agent.ResetPath();
-            agent.isStopped = true;
-            agent.velocity = Vector3.zero;
-        }
-        if (animator)
-        {
-            animator.ResetTrigger(attackTriggerName);
-            animator.speed = 0;
-        }
-        if (GuardianRun.Active) GuardianRun.Active.sound.Play(GuardianAudio.Cue.Stun);
-        return true;
+        agent=GetComponent<NavMeshAgent>();
+        animator=GetComponent<Animator>();
+        Resolve=maxResolve;
+        if (animator && animator.isHuman) spine=animator.GetBoneTransform(HumanBodyBones.Chest);
+        if (!spine && animator && animator.isHuman) spine=animator.GetBoneTransform(HumanBodyBones.Spine);
     }
 
-    void OnEnable()
-    {
-        PlayerSoundEmitter.OnSoundEmitted += HandleSoundHeard;
-    }
-
-    void OnDisable()
-    {
-        PlayerSoundEmitter.OnSoundEmitted -= HandleSoundHeard;
-    }
+    void OnEnable() => PlayerSoundEmitter.OnSoundEmitted+=Hear;
+    void OnDisable() => PlayerSoundEmitter.OnSoundEmitted-=Hear;
 
     void Start()
     {
-        agent = GetComponent<NavMeshAgent>();
-        animator = GetComponentInChildren<Animator>();
-
-        if (alertAudioSource == null)
-            alertAudioSource = GetComponent<AudioSource>();
-
-        if (playerTransform == null)
+        run=GuardianRun.Active;
+        if (!playerTransform && run) playerTransform=run.player.transform;
+        if (!alertAudioSource) alertAudioSource=gameObject.AddComponent<AudioSource>();
+        alertAudioSource.spatialBlend=.83f;
+        alertAudioSource.minDistance=5;
+        alertAudioSource.maxDistance=45;
+        alertAudioSource.rolloffMode=AudioRolloffMode.Linear;
+        listenNext=Time.time+listenDelay;
+        if (halo) halo.gameObject.SetActive(false);
+        if (shockwavePrefab)
         {
-            GameObject playerObj = GameObject.FindGameObjectWithTag("Player");
-            if (playerObj != null) playerTransform = playerObj.transform;
+            wave=Instantiate(shockwavePrefab);
+            wave.SetActive(false);
         }
-
-        if (agent != null)
-        {
-            agent.speed = normalMoveSpeed;
-        }
-
-        if (animator != null)
-        {
-            animator.SetFloat("Speed", 0f);
-        }
-
-        PickNewWanderDestination();
-        StartCoroutine(SendMessageThenStart());
     }
 
-    private IEnumerator SendMessageThenStart()
+    void OnDestroy() { if (wave) Destroy(wave); }
+    void Cue(GuardianAudio.Cue cue)
     {
-        isSystemActive = false;
-        isInListenAction = false;
-
-        if (!string.IsNullOrEmpty(preListenMessage))
-        {
-            SendMessageToPlayer(preListenMessage);
-        }
-
-        if (listenDelay > 0f)
-        {
-            yield return new WaitForSeconds(listenDelay);
-        }
-
-        isSystemActive = true;
-
-        if (!string.IsNullOrEmpty(startListenMessage))
-        {
-            SendMessageToPlayer(startListenMessage);
-        }
-
-        // 開始時先進入一次聆聽動作
-        EnterListenActionPhase(true);
+        if (run && alertAudioSource) run.sound.Spatial(cue,alertAudioSource);
     }
 
-    private void EnterListenActionPhase(bool sendWarning)
+    void Track(Vector3 point)
     {
-        isInListenAction = true;
-        listenActionTimer = 0f;
-        wanderCycleTimer = 0f;
-
-        if (agent != null && agent.isOnNavMesh)
-        {
-            agent.isStopped = true;
-            agent.velocity = Vector3.zero;
-        }
-
-        if (animator != null)
-        {
-            animator.SetFloat("Speed", 0f);
-            if (!string.IsNullOrEmpty(listenTriggerName))
-            {
-                animator.SetTrigger(listenTriggerName);
-            }
-        }
-
-        if (sendWarning && !string.IsNullOrEmpty(cycleListenWarningMessage))
-        {
-            SendMessageToPlayer(cycleListenWarningMessage);
-        }
+        LastSignal=point;
+        searchUntil=0;
+        if (!chasing) nextPath=0;
+        chasing=true;
+        rememberUntil=Time.time+memory;
+        listenUntil=0;
     }
 
-    private void SendMessageToPlayer(string msg)
+    void Hear(Vector3 point,float radius)
     {
-        Debug.Log($"[怪物訊息] {msg}");
-        OnMonsterMessage?.Invoke(msg);
-
-        if (optionalMessageText != null)
+        if (!run || !run.Playing || Stunned>0 || radius<=0) return;
+        float distance=Vector3.Distance(point,transform.position);
+        if (!Listening && !chasing) return;
+        if (!(Listening && unlimitedHearingRange) && distance > radius*(Listening ? listenBoost : 1)) return;
+        if (!chasing && Time.time>=nextHowl)
         {
-            optionalMessageText.gameObject.SetActive(true);
-            optionalMessageText.text = msg;
-
-            if (messageClearRoutine != null)
-            {
-                StopCoroutine(messageClearRoutine);
-            }
-            messageClearRoutine = StartCoroutine(HideMessageAfterDelay());
+            nextHowl=Time.time+screamCooldown;
+            Cue(GuardianAudio.Cue.Hunt);
         }
+        Track(point);
     }
 
-    private IEnumerator HideMessageAfterDelay()
+    public bool ApplyStrain(float amount)
     {
-        yield return new WaitForSeconds(messageDisplayTime);
-        if (optionalMessageText != null)
+        if (!run || !run.Playing || amount<=0 || Stunned>0 || Protected>0) return false;
+        Resolve=Mathf.Max(0,Resolve-amount);
+        flash=.13f;
+        if (Resolve>0) return true;
+        resumeAt=Time.time+stunDuration;
+        shieldUntil=resumeAt+immunity;
+        chasing=false;
+        searchUntil=0;
+        listenUntil=0;
+        windup=0;
+        if (wave) wave.SetActive(false);
+        Stop();
+        if (animator)
         {
-            optionalMessageText.text = "";
-            optionalMessageText.gameObject.SetActive(false);
+            animator.ResetTrigger(attackTriggerName);
+            animator.CrossFadeInFixedTime("Base Layer.Angry",.08f,0,.08f);
+            animator.speed=.25f;
         }
+        if (spine) slump=spine.localRotation;
+        if (halo) halo.gameObject.SetActive(true);
+        if (disruption) disruption.Play();
+        Cue(GuardianAudio.Cue.Stun);
+        return true;
     }
+
+    void Stop()
+    {
+        if (agent && agent.isOnNavMesh)
+        {
+            agent.ResetPath();
+            agent.isStopped=true;
+            agent.velocity=Vector3.zero;
+        }
+        if (animator) animator.SetFloat("Speed",0);
+    }
+
+    void Move(Vector3 point,float speed)
+    {
+        if (!agent || !agent.isOnNavMesh) return;
+        agent.isStopped=false;
+        agent.speed=speed;
+        if (Time.time>=nextPath)
+        {
+            nextPath=Time.time+.21f;
+            if (NavMesh.SamplePosition(point,out var dest,2f,NavMesh.AllAreas))
+                agent.SetDestination(dest.position);
+        }
+        if (animator) animator.SetFloat("Speed",agent.velocity.magnitude*(chasing?3.1f:1),.09f,Time.deltaTime);
+    }
+
+    bool Clear() => !Physics.Linecast(transform.position+Vector3.up*1.25f,
+        playerTransform.position+Vector3.up*1.15f,Physics.DefaultRaycastLayers,QueryTriggerInteraction.Ignore);
 
     void Update()
     {
-        if (GuardianRun.Active && !GuardianRun.Active.Playing) return;
-        if (Stunned > 0) return;
-        if (resumeAt > 0)
+        if (!run || !run.Playing || run.InputHeld || !playerTransform) return;
+        flash=Mathf.Max(0,flash-Time.deltaTime);
+        if (overload) overload.intensity=flash*110+(Stunned>0?5+3*Mathf.Sin(27*Time.time):Protected>0?2:0);
+        if (Stunned>0)
         {
-            resumeAt = 0;
-            attackTimer = 0;
-            if (animator) { animator.speed = 1; animator.Play("idle"); }
-            if (agent && agent.isOnNavMesh) agent.isStopped = false;
+            if (halo) halo.Rotate(0,155*Time.deltaTime,0);
+            if (animator && Stunned<stunDuration-.35f) animator.speed=0;
+            return;
         }
-        if (enableTestKeyT && Keyboard.current != null && Keyboard.current.tKey.wasPressedThisFrame)
+        if (resumeAt>0)
         {
-            PerformShockwaveAttack();
+            resumeAt=0;
+            resetFx=Time.time+.55f;
+            flash=.23f;
+            if (disruption) { disruption.Stop(); disruption.Emit(38); }
+            if (animator) { animator.speed=1; animator.CrossFadeInFixedTime("Base Layer.run",.29f); }
+            Resolve=maxResolve;
+            nextAttack=Time.time+.65f;
+            Cue(GuardianAudio.Cue.Reboot);
+            // Resume wandering; new sound or proximity can trigger a new chase.
+            EndChase();
         }
-
-        screamTimer += Time.deltaTime;
-        attackTimer += Time.deltaTime;
-        float currentSpeed = 0f;
-
-        bool playerInDirectSenseRange = false;
-        float distToPlayer = float.MaxValue;
-
-        if (playerTransform != null)
+        if (halo && halo.gameObject.activeSelf && resetFx>0)
         {
-            distToPlayer = Vector3.Distance(transform.position, playerTransform.position);
-            playerInDirectSenseRange = distToPlayer <= directSenseRange;
-        }
-
-        // 1. 玩家在攻擊範圍內：停下並發動衝擊波攻擊
-        if (playerTransform != null && distToPlayer <= attackRange && ClearPath())
-        {
-            FacePosition(playerTransform.position);
-
-            if (agent != null && agent.isOnNavMesh)
+            float t=Mathf.Clamp01((resetFx-Time.time)/.55f);
+            halo.localScale=Vector3.one*(1+1.1f*(1-t));
+            if (t<=0)
             {
-                agent.isStopped = true;
+                resetFx=0;
+                halo.localScale=Vector3.one;
+                halo.gameObject.SetActive(false);
             }
-
-            if (attackTimer >= attackCooldown)
+        }
+        if (wave && wave.activeSelf)
+        {
+            float f=(Time.time-waveTime)/shockwaveDuration;
+            float d=shockwaveMaxRadius*2*f;
+            wave.transform.localScale=new Vector3(d,d*shockwaveHeightRatio,d);
+            if (f>=1) wave.SetActive(false);
+        }
+        float dist=Vector3.Distance(transform.position,playerTransform.position);
+        bool near=dist<=directSenseRange && Clear();
+        if (near) Track(playerTransform.position);
+        if (windup>0)
+        {
+            if (Time.time>=windup)
             {
-                attackTimer = 0f;
-                if (GuardianRun.Active) GuardianRun.Active.sound.Play(GuardianAudio.Cue.Warning);
-                PerformShockwaveAttack();
-            }
-
-            if (animator != null)
-            {
-                animator.SetFloat("Speed", 0f);
+                windup=0;
+                if (wave)
+                {
+                    waveTime=Time.time;
+                    wave.transform.position=transform.position+Vector3.up*shockwaveSpawnHeight;
+                    wave.transform.localScale=Vector3.one*.1f;
+                    wave.SetActive(true);
+                }
+                if (dist<=shockwaveMaxRadius && Clear()) run.health.TakeDamage(attackDamage);
+                Cue(GuardianAudio.Cue.Crash);
             }
             return;
         }
-
-        // 2. 靠近玩家直接感知範圍：直接感知並加速衝過去攻擊
-        if (playerInDirectSenseRange)
+        if (near && dist<=attackRange && Time.time>=nextAttack)
         {
-            isInListenAction = false;
-            MoveTowardTarget(playerTransform.position, heardMoveSpeed, out currentSpeed);
+            Stop();
+            var dir=Vector3.ProjectOnPlane(playerTransform.position-transform.position,Vector3.up);
+            if (dir.sqrMagnitude>.001f) transform.rotation=Quaternion.LookRotation(dir);
+            if (animator) animator.SetTrigger(attackTriggerName);
+            nextAttack=Time.time+attackCooldown;
+            windup=Time.time+shockwaveSpawnDelay;
+            Cue(GuardianAudio.Cue.Hunt);
+            return;
         }
-        // 3. 正在前往先前聆聽時聽見的聲源位置
-        else if (hasHeardSound)
+        if (chasing)
         {
-            Vector3 toTarget = investigatedPos - transform.position;
-            toTarget.y = 0f;
-            float dist = toTarget.magnitude;
+            // A fresh sound or close-range contact resets the search timer.
+            bool arrived = Vector3.ProjectOnPlane(transform.position - LastSignal, Vector3.up).magnitude <= arriveThreshold;
 
-            if (dist > arriveThreshold)
+            if (!near && ((arrived && Time.time >= rememberUntil - memory + 0.35f) || Time.time >= rememberUntil))
             {
-                MoveTowardTarget(investigatedPos, heardMoveSpeed, out currentSpeed);
-            }
-            else
-            {
-                if (agent != null && agent.isOnNavMesh)
+                if (searchUntil <= 0)
                 {
-                    agent.isStopped = true;
-                    agent.speed = normalMoveSpeed;
+                    Stop();
+                    searchUntil = Time.time + investigateDuration;
+                    OnMonsterMessage?.Invoke("警笛頭正在搜索最後的聲音位置……");
                 }
-
-                investigateTimer += Time.deltaTime;
-                if (investigateTimer >= investigateDuration)
-                {
-                    hasHeardSound = false;
-                    investigateTimer = 0f;
-                    wanderCycleTimer = 0f;
-                    PickNewWanderDestination();
-                }
+                if (Time.time >= searchUntil) EndChase();
+                else return;
             }
+            if (chasing) { Move(LastSignal,heardMoveSpeed); return; }
         }
-        // 4. 正在執行「聆聽動作」的時段：停下來聽 listenActionDuration 秒（只有這段時間會聽聲）
-        else if (isSystemActive && isInListenAction)
+        if (Time.time>=listenNext)
         {
-            listenActionTimer += Time.deltaTime;
-            currentSpeed = 0f;
-
-            if (agent != null && agent.isOnNavMesh)
-            {
-                agent.isStopped = true;
-                agent.speed = normalMoveSpeed;
-            }
-
-            if (listenActionTimer >= listenActionDuration)
-            {
-                listenActionTimer = 0f;
-                wanderCycleTimer = 0f;
-                isInListenAction = false; // 聆聽時段結束，回到不主動聽聲的遊蕩狀態
-                PickNewWanderDestination();
-            }
+            Stop();
+            listenUntil=Time.time+listenActionDuration;
+            listenNext=listenUntil+wanderDuration;
+            Cue(GuardianAudio.Cue.Listen);
+            OnMonsterMessage?.Invoke(cycleListenWarningMessage);
+            return;
         }
-        // 5. 非聆聽時段且無聲音/無玩家靠近：持續遊蕩 wanderDuration 秒後，再停下來做聆聽動作
-        else if (enableWander)
+        if (Listening || !enableWander || !agent || !agent.isOnNavMesh) return;
+        if (!agent.pathPending && (!agent.hasPath || agent.remainingDistance<1.1f) && Time.time>=nextPath)
         {
-            wanderTimer += Time.deltaTime;
-            if (isSystemActive)
-            {
-                wanderCycleTimer += Time.deltaTime;
-                if (wanderCycleTimer >= wanderDuration)
-                {
-                    EnterListenActionPhase(true);
-                    if (animator != null) animator.SetFloat("Speed", 0f);
-                    return;
-                }
-            }
-
-            if (agent != null && agent.isOnNavMesh)
-            {
-                agent.isStopped = false;
-                agent.speed = normalMoveSpeed;
-
-                if ((!agent.pathPending && agent.remainingDistance <= agent.stoppingDistance + 0.25f) || wanderTimer >= wanderInterval)
-                {
-                    PickNewWanderDestination();
-                }
-
-                currentSpeed = agent.velocity.magnitude;
-            }
-            else
-            {
-                Vector3 toWander = wanderTargetPos - transform.position;
-                toWander.y = 0f;
-
-                if (toWander.sqrMagnitude > 0.09f)
-                {
-                    FacePosition(wanderTargetPos);
-                    transform.position += transform.forward * normalMoveSpeed * Time.deltaTime;
-                    currentSpeed = normalMoveSpeed;
-                }
-
-                if (toWander.sqrMagnitude <= 0.25f || wanderTimer >= wanderInterval)
-                {
-                    PickNewWanderDestination();
-                }
-            }
+            var v=UnityEngine.Random.insideUnitCircle*wanderRadius;
+            Move(transform.position+new Vector3(v.x,0,v.y),normalMoveSpeed);
         }
-        else if (agent != null && agent.isOnNavMesh)
-        {
-            agent.isStopped = true;
-            agent.speed = normalMoveSpeed;
-        }
-
-        if (animator != null)
-        {
-            animator.SetFloat("Speed", currentSpeed);
-        }
+        else if (animator) animator.SetFloat("Speed",agent.velocity.magnitude);
     }
 
-    private void MoveTowardTarget(Vector3 targetPos, float moveSpeed, out float outSpeed)
+    void EndChase()
     {
-        outSpeed = 0f;
-        FacePosition(targetPos);
-
-        if (agent != null && agent.isOnNavMesh)
-        {
-            agent.isStopped = false;
-            agent.speed = moveSpeed;
-            if (Time.time >= nextRepath)
-            {
-                nextRepath = Time.time + .18f;
-                agent.SetDestination(targetPos);
-            }
-            outSpeed = agent.velocity.magnitude;
-        }
-        else
-        {
-            transform.position += transform.forward * moveSpeed * Time.deltaTime;
-            outSpeed = moveSpeed;
-        }
+        chasing=false;
+        searchUntil=0;
+        rememberUntil=0;
+        listenUntil=0;
+        listenNext=Time.time+Mathf.Max(0.1f,wanderDuration);
+        nextPath=0;
+        Stop();
+        OnMonsterMessage?.Invoke("警笛頭已失去聲音來源。");
     }
 
-    private void PickNewWanderDestination()
+    void LateUpdate()
     {
-        wanderTimer = 0f;
-        Vector2 circle = UnityEngine.Random.insideUnitCircle * wanderRadius;
-        Vector3 candidate = new Vector3(
-            transform.position.x + circle.x,
-            transform.position.y,
-            transform.position.z + circle.y
-        );
-
-        if (agent != null && agent.isOnNavMesh)
-        {
-            if (NavMesh.SamplePosition(candidate, out NavMeshHit hit, wanderRadius, NavMesh.AllAreas))
-            {
-                wanderTargetPos = hit.position;
-                agent.SetDestination(wanderTargetPos);
-                return;
-            }
-        }
-
-        wanderTargetPos = candidate;
-    }
-
-    bool ClearPath() => !Physics.Linecast(transform.position + Vector3.up * 1.35f,
-        playerTransform.position + Vector3.up * 1.12f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
-
-    private void PerformShockwaveAttack()
-    {
-        if (animator != null && !string.IsNullOrEmpty(attackTriggerName))
-        {
-            animator.SetTrigger(attackTriggerName);
-        }
-
-        if (alertAudioSource != null && attackClip != null)
-        {
-            alertAudioSource.PlayOneShot(attackClip);
-        }
-
-        if (!useAnimationEvent)
-        {
-            if (shockwaveRoutine != null)
-            {
-                StopCoroutine(shockwaveRoutine);
-            }
-            shockwaveRoutine = StartCoroutine(DelayedShockwaveRoutine());
-        }
+        if (!spine || !run || !run.Playing || Stunned<=0) return;
+        if (animator.speed>0) slump=spine.localRotation;
+        spine.localRotation=slump*Quaternion.Euler(18f+2*Mathf.Sin(Time.time*6),0,8);
     }
 
     public void SpawnShockwaveFromAnimationEvent()
     {
-        if (shockwaveRoutine != null)
-        {
-            StopCoroutine(shockwaveRoutine);
-        }
-        shockwaveRoutine = StartCoroutine(ExpandShockwaveRoutine());
-    }
-
-    private IEnumerator DelayedShockwaveRoutine()
-    {
-        if (shockwaveSpawnDelay > 0f)
-        {
-            yield return new WaitForSeconds(shockwaveSpawnDelay);
-        }
-
-        yield return ExpandShockwaveRoutine();
-    }
-
-    private IEnumerator ExpandShockwaveRoutine()
-    {
-        if (Stunned > 0) yield break;
-        Vector3 originPos = shockwaveOrigin != null
-            ? shockwaveOrigin.position
-            : transform.position + Vector3.up * 0.6f;
-
-        GameObject waveObj = null;
-        if (shockwavePrefab != null)
-        {
-            waveObj = Instantiate(shockwavePrefab, originPos, Quaternion.identity);
-            waveObj.transform.localScale = new Vector3(0.2f, 0.2f * shockwaveHeightRatio, 0.2f);
-            Destroy(waveObj, shockwaveDuration + 0.1f);
-        }
-
-        bool hasDamagedPlayer = false;
-        float elapsed = 0f;
-        float currentRadius = 0.2f;
-
-        while (elapsed < shockwaveDuration)
-        {
-            elapsed += Time.deltaTime;
-            currentRadius = Mathf.Min(shockwaveMaxRadius, currentRadius + shockwaveExpandSpeed * Time.deltaTime);
-
-            if (waveObj != null)
-            {
-                float diameter = currentRadius * 2f;
-                waveObj.transform.localScale = new Vector3(
-                    diameter,
-                    diameter * shockwaveHeightRatio,
-                    diameter
-                );
-            }
-
-            if (!hasDamagedPlayer && playerTransform != null)
-            {
-                float dist = Vector3.Distance(originPos, playerTransform.position + Vector3.up * 0.8f);
-                if (dist <= currentRadius && ClearPath() && Stunned <= 0)
-                {
-                    hasDamagedPlayer = true;
-                    if (playerTransform.TryGetComponent<PlayerHealth>(out var health))
-                        health.TakeDamage(attackDamage);
-                    Debug.Log($"[衝擊波命中] 對玩家造成 {attackDamage} 點傷害！");
-                }
-            }
-
-            yield return null;
-        }
-
-        if (waveObj != null)
-        {
-            Destroy(waveObj);
-        }
-    }
-
-    // 只有在「正在做聆聽動作（isInListenAction）」時才會聽見聲音
-    private void HandleSoundHeard(Vector3 soundPos, float soundRadius)
-    {
-        if (Stunned > 0 || !isSystemActive || !isInListenAction) return;
-
-        if (!unlimitedHearingRange)
-        {
-            float distanceToSound = Vector3.Distance(transform.position, soundPos);
-            if (distanceToSound > soundRadius) return;
-        }
-
-        bool wasQuiet = !hasHeardSound;
-        hasHeardSound = true;
-        isInListenAction = false;
-        investigatedPos = soundPos;
-        investigateTimer = 0f;
-
-        if (agent != null && agent.isOnNavMesh)
-        {
-            agent.speed = heardMoveSpeed;
-            agent.isStopped = false;
-            agent.SetDestination(investigatedPos);
-        }
-
-        if (wasQuiet && screamTimer >= screamCooldown)
-        {
-            screamTimer = 0f;
-            if (alertAudioSource != null && alertScreamClip != null)
-            {
-                alertAudioSource.PlayOneShot(alertScreamClip);
-            }
-        }
-    }
-
-    private void FacePosition(Vector3 worldPos)
-    {
-        Vector3 dir = worldPos - transform.position;
-        dir.y = 0f;
-        if (dir.sqrMagnitude > 0.001f)
-        {
-            Quaternion targetRot = Quaternion.LookRotation(dir);
-            transform.rotation = Quaternion.Slerp(transform.rotation, targetRot, alertTurnSpeed * Time.deltaTime);
-        }
-    }
-
-    void OnDrawGizmosSelected()
-    {
-        Gizmos.color = Color.magenta;
-        Gizmos.DrawWireSphere(transform.position, directSenseRange);
-
-        Gizmos.color = Color.yellow;
-        Gizmos.DrawWireSphere(transform.position, attackRange);
-
-        Gizmos.color = Color.cyan;
-        Gizmos.DrawWireSphere(transform.position, shockwaveMaxRadius);
-
-        if (hasHeardSound)
-        {
-            Gizmos.color = Color.red;
-            Gizmos.DrawWireSphere(investigatedPos, 0.6f);
-            Gizmos.DrawLine(transform.position + Vector3.up, investigatedPos + Vector3.up);
-        }
+        if (windup>0 && Stunned<=0 && overload) flash=.13f;
     }
 }

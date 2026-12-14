@@ -133,13 +133,61 @@ public sealed class GuardianPlayCheck : MonoBehaviour
         var pixels=new Texture2D(1280,720,TextureFormat.RGB24,false);
         pixels.ReadPixels(new Rect(0,0,1280,720),0,0);
         pixels.Apply();
-        System.IO.File.WriteAllBytes("Logs/DG-"+id+".png",pixels.EncodeToPNG());
+        System.IO.File.WriteAllBytes("Logs/V2-"+id+".png",pixels.EncodeToPNG());
         Destroy(pixels);
         cam.targetTexture=null;
         ui.renderMode=RenderMode.ScreenSpaceOverlay;
         ui.worldCamera=null;
         RenderTexture.active=old;
         RenderTexture.ReleaseTemporary(target);
+    }
+
+    IEnumerator UsePoint(int id)
+    {
+        var t=Active.puzzle.points[id];
+        Place(t.position-t.forward*1.45f+V.up*.05f);
+        yield return null;
+        yield return null;
+        Verify(Active.puzzle.Nearby==id,"reachable "+id);
+        yield return Press(GamepadButton.North);
+    }
+
+    IEnumerator Dodge(CoreWarden b,CoreWarden.Pattern expected)
+    {
+        float hp=Active.health.currentHealth;
+        yield return Until(()=>b.Mode==CoreWarden.Phase.Mark,"next warning");
+        Verify(b.Attack==expected && b.Danger,"marked "+expected);
+        int count=0;
+        do
+        {
+            count++;
+            var player=Active.player.transform;
+            float from=player.position.x;
+            int side=from>1?-1:1;
+            player.rotation=Quaternion.identity;
+            Send(new GamepadState {leftStick=Vector2.right*side}.WithButton(GamepadButton.LeftStick));
+            while (b.Mode==CoreWarden.Phase.Mark && Mathf.Abs(player.position.x-from)<8.5f) yield return null;
+            Send(default);
+            yield return null;
+            Verify(Mathf.Abs(player.position.x-from)>b.Radius && !b.Danger,"L3 sprint outside "+expected+" "+count);
+            // Look back at the telegraph after the actual dodge so the capture includes the hit area.
+            player.rotation=Quaternion.LookRotation(V.ProjectOnPlane(b.Targets[0]-player.position,V.up));
+            if (expected==CoreWarden.Pattern.Meteors)
+            {
+                yield return Until(()=>b.Remaining<.25f,"incoming fire");
+                yield return Capture("meteorTrail");
+            }
+            yield return Until(()=>b.Mode==CoreWarden.Phase.Strike,"cast");
+            yield return new WaitForSeconds(expected==CoreWarden.Pattern.Shock?.56f:.19f);
+            if (expected==CoreWarden.Pattern.Beam) Verify(b.rig.beam.gameObject.activeInHierarchy,"beam VFX");
+            if (expected==CoreWarden.Pattern.Shock) Verify(b.rig.shock.gameObject.activeInHierarchy,"wave VFX");
+            if (expected==CoreWarden.Pattern.Spines) Verify(b.rig.spikes[0].gameObject.activeInHierarchy,"spike VFX");
+            yield return Capture(expected.ToString()+count);
+            player.rotation=Quaternion.identity;
+            yield return Until(()=>b.Mode!=CoreWarden.Phase.Strike,"post strike");
+        } while (b.Mode==CoreWarden.Phase.Mark && count<4);
+        Verify(b.Mode==CoreWarden.Phase.Exposed && Active.health.currentHealth==hp &&
+            (expected!=CoreWarden.Pattern.Chain || count==2),"evade "+expected);
     }
 
     IEnumerator Start()
@@ -157,6 +205,7 @@ public sealed class GuardianPlayCheck : MonoBehaviour
         InputSystem.EnableDevice(mouse);
         yield return new WaitForSecondsRealtime(.95f);
         Verify(Active && Active.State==ScreenState.Title,"title");
+        Verify(Active.sound.VerifyWaveforms() && Active.player.shootSound.length>Active.player.soundStartTime,"cue waveform samples and source clip");
         yield return Capture("title");
         yield return Press(GamepadButton.DpadDown);
         yield return Press(GamepadButton.South);
@@ -229,7 +278,7 @@ public sealed class GuardianPlayCheck : MonoBehaviour
         yield return new WaitForSeconds(.085f);
         InputSystem.QueueStateEvent(mouse,new MouseState());
         yield return new WaitForSeconds(.52f);
-        Verify(first.health.currentHealth==hp && zombie.currentHealth==zombie.maxHealth && first.player.Ammo<12,
+        Verify(first.health.currentHealth==hp && zombie.currentHealth==zombie.maxHealth && first.player.Ammo<20,
             "physical cover blocks melee and left-click ray");
         Destroy(barrier);
         yield return null;
@@ -240,12 +289,20 @@ public sealed class GuardianPlayCheck : MonoBehaviour
         yield return new WaitForSeconds(.28f);
         Send(default);
         yield return null;
-        Verify(first.player.Ammo<12 && zombie.currentHealth<zombie.maxHealth,"RT ray hit");
+        Verify(first.player.Ammo<20 && zombie.currentHealth<zombie.maxHealth,"RT ray hit");
+        int missing=20-first.player.Ammo;
+        Verify(missing>=2 && missing<=3 && first.player.Dispersion>0,"rate and spread");
+        float reloadAt=Time.time;
         yield return Press(GamepadButton.West);
-        yield return Until(()=>first.player.Ammo==12,"reload",4);
-        Verify(first.player.Ammo==12,"X reload");
+        yield return Until(()=>first.player.Ammo==20,"reload",4);
+        Verify(first.player.Ammo==20 && first.player.Reserve==first.player.startingReserve-missing && Time.time>=reloadAt+1.78f,"X reload time and reserve");
         if (zombie && !zombie.Dead) zombie.TakeDamage(150);
         Verify(first.mission.IsMissionCompleted && first.gateField.activeInHierarchy,"objective 1");
+        var depot=first.depots[0];
+        Place(depot.transform.position-depot.transform.forward*1.3f+V.up*.05f);
+        yield return null;
+        yield return Press(GamepadButton.North);
+        Verify(first.player.Reserve>first.player.startingReserve && depot.Remaining>0 && !depot.Collect(first),"Y supply and cooldown");
         Place(new V(1.88f,.05f,-.7f));
         first.player.transform.rotation=Quaternion.Euler(0,180,0);
         yield return Capture("gate");
@@ -268,53 +325,99 @@ public sealed class GuardianPlayCheck : MonoBehaviour
         yield return Capture("level3");
         var r=Active;
         var s=r.siren;
+        yield return Until(()=>s.Listening,"listening",9);
+        Send(new GamepadState().WithButton(GamepadButton.East));
+        yield return null;
+        yield return null;
+        Verify(r.player.Quiet && !s.Tracking,"B quiet, silent outside proximity");
+        Send(default);
+        var signal=r.spawn.position;
+        r.noise.EmitSound(signal,55);
+        Verify(s.Tracking && (signal-s.LastSignal).sqrMagnitude<.01f,"sound investigation");
         Place(s.transform.position+V.back*2);
         yield return new WaitForSeconds(.2f);
+        ShotAt(s.GetComponent<CapsuleCollider>());
+        Verify(s.alertAudioSource && s.alertAudioSource.spatialBlend>.5f,"siren spatial audio source");
+        Verify(s.Stunned<=0 && s.Resolve==475 && s.Tracking,"single hit leaves 475");
+        for (int i=0;i<18;i++) ShotAt(s.GetComponent<CapsuleCollider>());
+        Verify(s.Resolve==25 && s.Stunned<=0,"19 hits still active");
         ShotAt(s.GetComponent<CapsuleCollider>());
         float at=Time.time;
         V frozen=s.transform.position;
         r.player.transform.rotation=Quaternion.identity;
-        Verify(s.Stunned>4.9f && !s.TryStun(),"stun starts, no refresh");
+        Verify(s.Resolve==0 && s.Stunned>4.9f && !s.ApplyStrain(25),"20 hits stun without refresh");
+        yield return new WaitForSeconds(.45f);
+        Verify(s.halo.gameObject.activeInHierarchy && s.disruption.isPlaying,"disruption visuals");
+        Place(frozen+V.back*4);
         yield return Capture("pursuer");
-        yield return Until(()=>Time.time-at>4.75f,"stun duration");
+        Place(frozen+V.back*2);
+        yield return Until(()=>Time.time-at>4.65f,"stun duration");
         Verify(s.Stunned>0 && (frozen-s.transform.position).magnitude<.08f && r.health.currentHealth==100,"no motion or attack while stunned");
-        Place(r.stations[0].position-r.stations[0].forward*1.6f);
-        yield return Press(GamepadButton.North);
-        Verify(r.mission.Progress==0,"wrong order rejected");
-        yield return new WaitForSeconds(.8f);
-        Verify(Time.time-at>=5 && s.Stunned==0 && !s.TryStun() &&
-            (frozen-s.transform.position).magnitude>.1f,"pursuit resumes during immunity");
-        Place(r.stations[1].position-r.stations[1].forward*1.6f);
-        yield return null;
-        yield return Press(GamepadButton.North);
-        Verify(r.mission.Progress==1,"Y terminal");
+        Place(r.spawn.position);
+        yield return new WaitForSeconds(.95f);
+        Verify(Time.time-at>=5 && s.Stunned==0 && s.Resolve==500 && s.Protected>0 && !s.ApplyStrain(25),"resolve recovery and immunity");
+        r.noise.EmitSound(signal,55);
+        yield return new WaitForSeconds(.6f);
+        Verify((frozen-s.transform.position).magnitude>.1f,"investigation resumes during immunity");
+        yield return UsePoint(2);
+        Verify(r.mission.Progress==0,"breaker locked");
+        yield return UsePoint(0);
+        Verify(r.mission.Progress==1,"Y fuse");
         r.health.TakeDamage(200);
         Verify(r.State==ScreenState.Dead,"death");
         yield return null;
         yield return null;
         yield return Press(GamepadButton.South);
         yield return SceneReady(3);
-        Verify(Active!=r && Active.health.currentHealth==100 && Active.mission.Progress==0 &&
+        var p=Active.puzzle;
+        Verify(Active!=r && Active.health.currentHealth==100 && Active.mission.Progress==0 && p.Fuses==0 &&
             Active.siren.Protected<=0 && !Active.gateField.activeSelf,"puzzle reset");
-        foreach (char c in Code)
+        for (int i=0;i<6;i++)
         {
-            var t=Active.stations[c-'A'];
-            Place(t.position-t.forward*1.6f);
-            yield return null;
-            yield return Press(GamepadButton.North);
+            yield return UsePoint(i);
+            Verify(Active.mission.Progress==i+1,"puzzle node "+i);
         }
-        Verify(Active.mission.IsMissionCompleted && Active.gateField.activeSelf,"BCA unlock");
+        yield return UsePoint(6);
+        Verify(p.Keypad && Time.timeScale==0 && p.Powered && p.Records==3,"archive decoder");
+        yield return Capture("keypad");
+        yield return Press(GamepadButton.East);
+        Verify(!p.Keypad && Time.timeScale>0 && !p.Authorized,"cancel decoder");
+        yield return UsePoint(6);
+        yield return Press(GamepadButton.South);
+        Verify(!p.Keypad && !p.Authorized && Active.noise.LastRadius>=50,"invalid combination alarm");
+        yield return UsePoint(6);
+        string[] notes=p.Journal.Trim().Split('\n');
+        foreach (int j in new[]{2,0,1})
+        {
+            int digit=notes[j][notes[j].Length-1]-'0';
+            for (int k=0;k<digit;k++) yield return Press(GamepadButton.DpadUp);
+            yield return Press(GamepadButton.DpadRight);
+        }
+        yield return Press(GamepadButton.South);
+        Verify(p.Authorized && !p.Keypad && Time.timeScale==1,"reverse chronology via gamepad");
+        yield return UsePoint(7);
+        Verify(p.ChargingGate && !Active.gateField.activeSelf,"synchronization");
+        Place(Active.spawn.position);
+        yield return Until(()=>Active.mission.IsMissionCompleted,"escape",16);
+        Verify(p.Left>40 && Active.gateField.activeSelf && Active.mission.Progress==8,"escape countdown and portal");
         Place(Active.gate.transform.position-V.up*1.48f);
         yield return SceneReady(4);
         var b=Active.boss;
+        Verify(b.Cinematic && !b.Hit(25,b.weakPoint),"arrival protected");
+        yield return new WaitForSeconds(1.65f);
+        yield return Capture("arrival");
+        yield return Until(()=>!b.Cinematic,"arrival");
+        yield return new WaitForSeconds(.24f);
+        Verify(b.rig.smoke.isPlaying && b.rig.cinders.isPlaying && b.HP==3000,"ash and firestorm");
         yield return Capture("level4");
         var origin=Active.player.View.transform.position;
         var toCore=b.weakPoint.bounds.center-origin;
         Verify(Physics.Raycast(origin,toCore.normalized,out var sight,50,Physics.DefaultRaycastLayers,
             QueryTriggerInteraction.Ignore) && sight.collider==b.weakPoint,"core exposed to spawn ray");
         yield return Until(()=>b.Mode==CoreWarden.Phase.Mark,"slam");
-        Verify(b.Danger && !b.Meteors,"slam warning");
+        Verify(b.Danger && b.Attack==CoreWarden.Pattern.Palm,"slam warning");
         yield return new WaitForSeconds(.25f);
+        Verify(b.rig.marks[0].gameObject.activeSelf && b.rig.convergence.isPlaying,"mark and charging VFX");
         yield return Capture("warning");
         yield return Press(GamepadButton.Start);
         float remaining=b.Remaining;
@@ -322,17 +425,37 @@ public sealed class GuardianPlayCheck : MonoBehaviour
         Verify(!Active.Playing && Mathf.Abs(remaining-b.Remaining)<.001f,"pause freezes boss warning");
         yield return Press(GamepadButton.Start);
         yield return Until(()=>b.Mode==CoreWarden.Phase.Exposed,"slam impact");
-        Verify(Active.health.currentHealth==65,"slam damage");
+        Verify(Active.health.currentHealth==100-b.palmDamage,"slam damage");
         float before = b.HP;
-        Verify(Bullet.ApplyHit(sight.collider,25) && Mathf.Approximately(before-b.HP,60),"core damage multiplier");
-        int n=0;
-        while (b.HP>CoreWarden.MaxHP*.49f && n++<40) ShotAt(b.weakPoint);
-        Verify(b.Enraged && b.HP>0,"weak point and phase 2");
-        yield return Until(()=>b.Mode==CoreWarden.Phase.Mark && b.Meteors,"meteors");
-        Place(new V(-12,.05f,-7));
-        yield return Until(()=>b.Mode==CoreWarden.Phase.Exposed,"meteor dodge");
-        Verify(Active.health.currentHealth==65,"dodge avoids damage");
-        for (int i=0;i<50 && b.HP>0;i++) ShotAt(b.weakPoint);
+        Verify(Bullet.ApplyHit(sight.collider,25) && Mathf.Abs(before-b.HP-25*b.coreScale*b.exposedScale)<.01f,"core damage multiplier");
+        var pc=Active.player;
+        var directionToCore=b.weakPoint.bounds.center-pc.View.transform.position;
+        float aimAngle=Mathf.Atan2(directionToCore.y,V.ProjectOnPlane(directionToCore,V.up).magnitude)*Mathf.Rad2Deg;
+        InputSystem.QueueStateEvent(mouse,new MouseState {delta=new Vector2(0,aimAngle/(pc.mouseSensitivity*Active.Sensitivity*.062f))});
+        yield return null;
+        yield return null;
+        before=b.HP;
+        Send(new GamepadState {rightTrigger=1});
+        yield return null;
+        yield return null;
+        Send(default);
+        yield return null;
+        Verify(pc.Ammo==19 && Mathf.Abs(before-b.HP-25*b.coreScale*b.exposedScale)<.01f,"RT from player through exposed weak point");
+        InputSystem.QueueStateEvent(mouse,new MouseState {delta=new Vector2(0,-aimAngle/(pc.mouseSensitivity*Active.Sensitivity*.062f))});
+        yield return null;
+        yield return Dodge(b,CoreWarden.Pattern.Spines);
+        for(int i=0;b.Stage==1 && i<40;i++) Bullet.ApplyHit(b.weakPoint,25);
+        Verify(b.Stage==2 && b.HP>0,"phase 2");
+        yield return Dodge(b,CoreWarden.Pattern.Meteors);
+        yield return Dodge(b,CoreWarden.Pattern.Beam);
+        yield return Dodge(b,CoreWarden.Pattern.Chain);
+        for(int i=0;b.Stage==2 && i<40;i++) Bullet.ApplyHit(b.weakPoint,25);
+        Verify(b.Stage==3 && b.HP>0,"phase 3");
+        yield return Dodge(b,CoreWarden.Pattern.Shock);
+        for (int i=0;i<50 && b.HP>0;i++) Bullet.ApplyHit(b.weakPoint,25);
+        Verify(b.Cinematic && b.HP==0 && Active.Playing,"collapse before victory");
+        yield return new WaitForSeconds(1.35f);
+        yield return Capture("collapse");
         yield return Until(()=>Active.State==ScreenState.Victory,"victory");
         Verify(b.HP==0 && !Active.Playing,"victory and combat stop");
         yield return Capture("victory");

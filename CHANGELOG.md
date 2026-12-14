@@ -1,6 +1,8 @@
 # 修改紀錄
 
-## 2026-12-14 基線
+目前交付版本為 V2，以下由 V1 基線起依實作順序記錄。最新驗收見 [測試報告](TEST_REPORT.md)。
+
+## 2026-12-14 V1 基線
 - 新增開發文件及 GuardianSurvey 批次場景尺寸與元件盤點工具。未切換分支，未改寫原場景。
 
 ## P0 控制與傷害
@@ -26,3 +28,18 @@ GuardianBuildCheck 新增 Windows 封裝自檢。場景在 NavMeshSurface 註冊
 
 ## P4 最終結果
 修正啟動時 NavMeshAgent 的啟用順序、玩家到核心弱點的命中判定和遮擋警示。完成 43 個 Play Mode 檢查點。輸出 Windows x64、展示指南、八張驗收畫面及測試摘要。封裝排除 Unity 指定不可散布的備份目錄。還原 Unity 建置期間自動變更的 UnityConnectSettings 開關，保留引擎產生的渲染設定與預篩選欄位。
+
+## V2 控制、追蹤及解謎
+加入可調射擊、有限備彈、冷卻補給站、靜步、噪音感知、500 韌性及供電、紀錄排序、密碼、逃生流程。Windows 輸出移至 Builds/WindowsV2。
+
+## V2 正式場景整合與初次實測
+新增 GuardianSupply 共用 Prefab、八個解謎節點、可充能補給、噪音與韌性 HUD、事故密碼盤及可互動的閘門。用 Editor API 替換原第四關的首領實例，加入程序網格、三階段六種招式、裂隙材質、動作節點、粒子、光束、音效及結局。
+
+## V2 畫面和操作複驗
+加入 Storm 天幕、Carapace 熔岩表皮、眼睛光暈、火星及第四關獨立 Bloom。避免魔掌碰撞卡住角色，補上玩家已在出口內時的開門判定。測試改用虛擬左搖桿和 L3 跑出危險區。
+
+## V2 Windows x64 交付
+
+- 新增程序光束流紋與隕石火焰 Shader、抗性恢復擴散動作、提示音取樣檢查、射擊命中核心與實際跑位檢查。整合並檢閱正式第四關。
+- 執行 GuardianSetup.VerifyPlay、GuardianSetup.Windows 與 WindowsV2 獨立程式的 -guardian-check。僅將 Unity 建置時自動切換的 UnityConnectSettings 恢復既有值。
+- 更新開發規範、計畫、進度、測試及展示指南。產出 V2 獨立執行目錄、測試摘要與壓縮檔，保留既有 V1 成品。

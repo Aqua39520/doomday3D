@@ -17,6 +17,12 @@ public sealed class GuardianRun : MonoBehaviour
     public EnemyHealth[] enemies;
     public HearingEnemyAI siren;
     public CoreWarden boss;
+    public SupplyDepot[] depots;
+    public SupplyDepot NearDepot { get; private set; }
+    public PlayerSoundEmitter noise;
+    public IsolationPuzzle puzzle;
+    public bool InputHeld => (puzzle && puzzle.Keypad) || (boss && boss.Cinematic);
+    public void SuppressInput() => unlockFrame=Time.frameCount+1;
     public Transform[] stations;
     public Renderer[] stationLights;
     public Material solved;
@@ -34,8 +40,8 @@ public sealed class GuardianRun : MonoBehaviour
     public float HitUntil { get; private set; }
     public string Notice { get; private set; }
     public float NoticeUntil { get; private set; }
-    public int Nearby { get; private set; } = -1;
-    public const string Code = "BCA";
+
+
     public static int Deaths { get; private set; }
     public static float TotalSeconds { get; private set; }
     static bool replay;
@@ -107,13 +113,13 @@ public sealed class GuardianRun : MonoBehaviour
         Cursor.lockState = play ? CursorLockMode.Locked : CursorLockMode.None;
         Cursor.visible = !play;
         AudioListener.pause = !play && next != ScreenState.Title;
-        if (player.viewModel) player.viewModel.gameObject.SetActive(play);
+        if (player.viewModel) player.viewModel.gameObject.SetActive(play && !(boss && boss.Cinematic));
         hud.Show(next);
     }
 
     void OnApplicationFocus(bool focus)
     {
-        if (!focus && !Application.isBatchMode && Playing) Change(ScreenState.Pause);
+        if (!focus && !Application.isBatchMode && Playing && !(puzzle && puzzle.Keypad)) Change(ScreenState.Pause);
     }
 
     void Update()
@@ -129,6 +135,7 @@ public sealed class GuardianRun : MonoBehaviour
             if (Time.frameCount > unlockFrame) hud.ReadMenu();
             return;
         }
+        if (puzzle && puzzle.Keypad) {puzzle.ReadCode();return;}
         if (!Playing) return;
         if (GuardianInput.Pause.WasPressedThisFrame())
         {
@@ -138,37 +145,33 @@ public sealed class GuardianRun : MonoBehaviour
 
         Elapsed += Time.deltaTime;
         TotalSeconds += Time.deltaTime;
-        if (beacon) beacon.intensity = 1 + Mathf.Pow(.5f + .5f * Mathf.Sin(Time.time * 4), 4) * 11;
+        if (!boss && beacon) beacon.intensity = 1 + Mathf.Pow(.5f + .5f * Mathf.Sin(Time.time * 4), 4) * 11;
         if (player.transform.position.y < -3) health.TakeDamage(health.maxHealth);
-        if (Level == 3 && !mission.IsMissionCompleted) CheckStation();
-        if (gate && mission.IsMissionCompleted && (player.transform.position - gate.transform.position).sqrMagnitude < 1.35f)
+        if (InputHeld) return;
+        if (puzzle) puzzle.Tick();
+        if (!InputHeld) Supplies();
+        if (gate && mission.IsMissionCompleted && (player.transform.position + Vector3.up*1.5f - gate.transform.position).sqrMagnitude < .8f)
             CrossPortal(gate.nextSceneName);
     }
 
-    void CheckStation()
+    public bool CanReach(Transform point,float height)
     {
-        Nearby = -1;
-        for (int i = 0; i < stations.Length; i++)
+        var end=point.position + Vector3.up*height;
+        return !Physics.Linecast(player.playerCamera.position,end,out var hit,Physics.DefaultRaycastLayers,
+            QueryTriggerInteraction.Ignore) || hit.transform.IsChildOf(point);
+    }
+
+    void Supplies()
+    {
+        NearDepot=null;
+        foreach (var depot in depots)
         {
-            var diff = player.transform.position - stations[i].position;
-            if (diff.sqrMagnitude > 2.5f * 2.5f) continue;
-            var eye = player.playerCamera.position;
-            if (Physics.Linecast(eye, stations[i].position + Vector3.up * 1.25f, out var hit,
-                Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore) &&
-                !hit.transform.IsChildOf(stations[i])) continue;
-            Nearby = i;
-            break;
+            depot.Refresh();
+            if ((depot.transform.position-player.transform.position).sqrMagnitude<4 &&
+                CanReach(depot.transform,.85f)) NearDepot=depot;
         }
-        if (Nearby < 0 || !GuardianInput.Interact.WasPressedThisFrame()) return;
-        if (Code[mission.Progress] - 'A' != Nearby)
-        {
-            Notify("順序錯誤   /   已保留供電進度，查看左上方線索");
-            sound.Play(GuardianAudio.Cue.Warning);
-            return;
-        }
-        stationLights[Nearby].sharedMaterial = solved;
-        mission.RegisterTerminal();
-        if (!mission.IsMissionCompleted) Notify($"終端 {(char)('A'+Nearby)} 已上線");
+        if (NearDepot && GuardianInput.Interact.WasPressedThisFrame() && (!puzzle || puzzle.Nearby<0))
+            NearDepot.Collect(this);
     }
 
     public void ProgressChanged()
@@ -200,7 +203,7 @@ public sealed class GuardianRun : MonoBehaviour
 
     public void CrossPortal(string next)
     {
-        if (!Playing || !gate || Level >= 4) return;
+        if (!Playing || InputHeld || !gate || Level >= 4) return;
         if (!mission.IsMissionCompleted) { Notify("隔離中   /   請先完成本區任務"); return; }
         if (next == Scenes[Level]) Load(next, false);
     }
@@ -229,7 +232,7 @@ public sealed class GuardianRun : MonoBehaviour
     {
         mission.RegisterKill();
         Change(ScreenState.Victory);
-        sound.Play(GuardianAudio.Cue.Ready);
+        sound.Play(GuardianAudio.Cue.Triumph);
     }
 
     public void Back()

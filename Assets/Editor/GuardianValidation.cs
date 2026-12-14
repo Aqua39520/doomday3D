@@ -66,6 +66,8 @@ public static partial class GuardianSetup
             Require(r.health.damageOverlay && r.health.healthSlider && Object.FindAnyObjectByType<FadeTransition>().fadeGroup,"UI");
             Require(r.player.GetComponent<CharacterController>().enabled && !r.player.GetComponent<CapsuleCollider>().enabled,"controller");
             Require(Physics.Raycast(r.spawn.position+V.up*.3f,V.down,.53f,Physics.DefaultRaycastLayers,QueryTriggerInteraction.Ignore),"spawn ground "+l);
+            Require(r.noise && r.depots.Length>0 && r.depots.All(d=>d && d.ready && d.depleted && d.indicator),"resupply");
+            Require(r.player.capacity>0 && r.player.startingReserve<=r.player.maxReserve,"loadout");
             if (l<4)
             {
                 Require(Object.FindAnyObjectByType<NavMeshSurface>().navMeshData && r.gate &&
@@ -86,15 +88,28 @@ public static partial class GuardianSetup
                     Require(!e.GetComponent<NavMeshAgent>().enabled,"agent must start after the surface");
                     Route(e.transform.position,e.name);
                 }
+                foreach (var d in r.depots) Route(d.transform.position-d.transform.forward*1.3f,d.name);
                 if (l==3)
                 {
-                    Require(r.siren && r.stations.Length==3 && r.stationLights.All(s=>s),"puzzle");
-                    foreach (var t in r.stations) Route(t.position-t.forward*1.5f,t.name);
+                    Require(r.siren && r.siren.halo && r.siren.disruption && r.puzzle && r.puzzle.points.Length==8 &&
+                        r.puzzle.lamps.All(x=>x) && r.mission.requiredKills==8,"puzzle");
+                    foreach (var t in r.puzzle.points) Route(t.position-t.forward*1.45f,t.name);
                 }
             }
             else
             {
-                Require(r.boss && r.boss.weakPoint && r.boss.debris.Length==5 && r.boss.circles.Length==5,"boss");
+                Require(r.boss && r.boss.weakPoint && r.boss.rig && r.boss.rig.stones.Length==7 && r.boss.rig.marks.Length==7 &&
+                    r.boss.rig.hands.Length==2 && r.boss.rig.heart && r.boss.rig.rift && r.boss.rig.tails.All(t=>t) &&
+                    r.boss.rig.GetComponentsInChildren<MeshFilter>(true).All(f=>f.sharedMesh),"boss");
+                var rig=r.boss.rig;
+                Require(rig.tails.All(t=>t.sharedMaterial.shader.name=="Guardian/Exhaust") &&
+                    rig.beam.GetComponentInChildren<MeshRenderer>(true).sharedMaterial.shader.name=="Guardian/Discharge" && rig.cinders && rig.smoke && rig.convergence && rig.sparks && rig.beam && rig.shock &&
+                    rig.arcs.Length>0 && rig.lights.All(light=>light) && rig.eyes.All(eye=>eye),"fx bindings");
+                foreach (var shaderName in new[]{"Carapace","Storm","Corona Glow","Soft Ash","Abyss Rift","Discharge","Exhaust"})
+                {
+                    var shader=Shader.Find("Guardian/"+shaderName);
+                    Require(shader && shader.isSupported && !ShaderUtil.ShaderHasError(shader),"shader "+shaderName);
+                }
                 var eye = r.player.playerCamera.position;
                 var axis = r.boss.weakPoint.bounds.center-eye;
                 Require(Physics.Raycast(eye,axis.normalized,out var hit,50,Physics.DefaultRaycastLayers,
@@ -105,13 +120,13 @@ public static partial class GuardianSetup
         }
     }
 
-    [MenuItem("Guardian/3  Build Windows x64")]
+    [MenuItem("Guardian/3  Build Windows x64 V2")]
     public static void Windows()
     {
         Validate();
         var report=BuildPipeline.BuildPlayer(new BuildPlayerOptions {
             scenes=Enumerable.Range(1,4).Select(PathFor).ToArray(),
-            locationPathName="Builds/Windows/DoomsdayGuardian3D.exe",
+            locationPathName="Builds/WindowsV2/DoomsdayGuardian3D-V2.exe",
             target=BuildTarget.StandaloneWindows64,
             options=BuildOptions.StrictMode
         });
