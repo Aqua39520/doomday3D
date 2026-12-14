@@ -22,9 +22,9 @@ public class TargetHealth : MonoBehaviour
         originalColors = new Color[renderers.Length];
         for (int i = 0; i < renderers.Length; i++)
         {
-            if (renderers[i].material.HasProperty("_BaseColor"))
-                originalColors[i] = renderers[i].material.GetColor("_BaseColor");
-            else if (renderers[i].material.HasProperty("_Color"))
+            if (renderers[i].material.HasProperty("BaseColor"))
+                originalColors[i] = renderers[i].material.GetColor("BaseColor");
+            else if (renderers[i].material.HasProperty("Color"))
                 originalColors[i] = renderers[i].material.color;
         }
     }
@@ -49,9 +49,9 @@ public class TargetHealth : MonoBehaviour
         // 瞬間變成亮白色
         for (int i = 0; i < renderers.Length; i++)
         {
-            if (renderers[i].material.HasProperty("_BaseColor"))
-                renderers[i].material.SetColor("_BaseColor", Color.white);
-            else if (renderers[i].material.HasProperty("_Color"))
+            if (renderers[i].material.HasProperty("BaseColor"))
+                renderers[i].material.SetColor("BaseColor", Color.white);
+            else if (renderers[i].material.HasProperty("Color"))
                 renderers[i].material.color = Color.white;
         }
 
@@ -60,8 +60,8 @@ public class TargetHealth : MonoBehaviour
         // 恢復原本顏色
         for (int i = 0; i < renderers.Length; i++)
         {
-            if (renderers[i].material.HasProperty("_BaseColor"))
-                renderers[i].material.SetColor("_BaseColor", originalColors[i]);
+            if (renderers[i].material.HasProperty("BaseColor"))
+                renderers[i].material.SetColor("BaseColor", originalColors[i]);
             else if (renderers[i].material.HasProperty("_Color"))
                 renderers[i].material.color = originalColors[i];
         }

@@ -254,8 +254,20 @@ PrefabInstance:
     m_TransformParent: {fileID: 0}
     m_Modifications:
     - target: {fileID: -8679921383154817045, guid: e80aad1a1979fc54dbcb61bd90e2c40f, type: 3}
+      propertyPath: m_LocalScale.x
+      value: 9
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: e80aad1a1979fc54dbcb61bd90e2c40f, type: 3}
+      propertyPath: m_LocalScale.y
+      value: 9
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: e80aad1a1979fc54dbcb61bd90e2c40f, type: 3}
+      propertyPath: m_LocalScale.z
+      value: 9
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: e80aad1a1979fc54dbcb61bd90e2c40f, type: 3}
       propertyPath: m_LocalPosition.x
-      value: -35.78604
+      value: -51.19
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: e80aad1a1979fc54dbcb61bd90e2c40f, type: 3}
       propertyPath: m_LocalPosition.y
@@ -263,7 +275,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: e80aad1a1979fc54dbcb61bd90e2c40f, type: 3}
       propertyPath: m_LocalPosition.z
-      value: -22.00558
+      value: 22.95
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: e80aad1a1979fc54dbcb61bd90e2c40f, type: 3}
       propertyPath: m_LocalRotation.w
@@ -293,14 +305,26 @@ PrefabInstance:
       propertyPath: m_LocalEulerAnglesHint.z
       value: 0
       objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: e80aad1a1979fc54dbcb61bd90e2c40f, type: 3}
+      propertyPath: m_ConstrainProportionsScale
+      value: 1
+      objectReference: {fileID: 0}
     - target: {fileID: 919132149155446097, guid: e80aad1a1979fc54dbcb61bd90e2c40f, type: 3}
       propertyPath: m_Name
       value: Nevillette_Ready 3
+      objectReference: {fileID: 0}
+    - target: {fileID: 919132149155446097, guid: e80aad1a1979fc54dbcb61bd90e2c40f, type: 3}
+      propertyPath: m_TagString
+      value: Player
       objectReference: {fileID: 0}
     - target: {fileID: 5866666021909216657, guid: e80aad1a1979fc54dbcb61bd90e2c40f, type: 3}
       propertyPath: m_Controller
       value: 
       objectReference: {fileID: 9100000, guid: 8e3e75d1dff695248a4e0ca52707734e, type: 2}
+    - target: {fileID: 5866666021909216657, guid: e80aad1a1979fc54dbcb61bd90e2c40f, type: 3}
+      propertyPath: m_ApplyRootMotion
+      value: 0
+      objectReference: {fileID: 0}
     m_RemovedComponents: []
     m_RemovedGameObjects: []
     m_AddedGameObjects:
@@ -326,6 +350,12 @@ PrefabInstance:
     - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: e80aad1a1979fc54dbcb61bd90e2c40f, type: 3}
       insertIndex: -1
       addedObject: {fileID: 7585781861796123936}
+    - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: e80aad1a1979fc54dbcb61bd90e2c40f, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 6579339581556099574}
+    - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: e80aad1a1979fc54dbcb61bd90e2c40f, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 6654210332813416146}
   m_SourcePrefab: {fileID: 100100000, guid: e80aad1a1979fc54dbcb61bd90e2c40f, type: 3}
 --- !u!4 &4081871913933111079 stripped
 Transform:
@@ -349,20 +379,24 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: cacb6de0a6a515942bc56a13fe241648, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::ShooterController
-  walkSpeed: 2.5
-  runSpeed: 6
+  walkSpeed: 22.5
+  runSpeed: 54
   playerCamera: {fileID: 5781140829952237907}
-  mouseSensitivity: 2.5
+  mouseSensitivity: 2
+  aimSensitivity: 1
+  minPitch: -80
+  maxPitch: 80
   normalFOV: 70
   aimFOV: 45
-  zoomSpeed: 12
+  aimZoomSpeed: 10
   muzzlePoint: {fileID: 2708880776086406902}
   bulletPrefab: {fileID: 6525595538333892768, guid: f9e69c0d4ac0d1b42bf53cbdcd2b5707, type: 3}
   muzzleFlashPrefab: {fileID: 4722389150863150453, guid: 787e398df3baf6c4abad2d2a7a7ec185, type: 3}
   audioSource: {fileID: 4217934583769846066}
   shootSound: {fileID: 8300000, guid: b2ba0ab7d4b814c4492cdcdb3fd64f8b, type: 3}
-  soundStartTime: 1
-  soundEndTime: 1.5
+  soundStartTime: 1.5
+  soundEndTime: 1.8
+  gravity: -9.81
 --- !u!82 &4217934583769846066
 AudioSource:
   m_ObjectHideFlags: 0
@@ -498,9 +532,9 @@ CapsuleCollider:
   m_Enabled: 1
   serializedVersion: 2
   m_Radius: 0.35
-  m_Height: 1.8
+  m_Height: 1.7910218
   m_Direction: 1
-  m_Center: {x: 0, y: 0.9, z: 0}
+  m_Center: {x: 0, y: 0.904489, z: 0}
 --- !u!54 &7585781861796123936
 Rigidbody:
   m_ObjectHideFlags: 0
@@ -528,6 +562,51 @@ Rigidbody:
   m_Interpolate: 0
   m_Constraints: 0
   m_CollisionDetection: 0
+--- !u!143 &6579339581556099574
+CharacterController:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7197165092498125978}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Height: 1.8
+  m_Radius: 0.35
+  m_SlopeLimit: 45
+  m_StepOffset: 0.3
+  m_SkinWidth: 0.035
+  m_MinMoveDistance: 0
+  m_Center: {x: 0, y: 0.9, z: 0}
+--- !u!114 &6654210332813416146
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7197165092498125978}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e6ff0273d9a60364388eec05b7c7c990, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::PlayerSoundEmitter
+  walkSoundRadius: 6
+  runSoundRadius: 14
+  runSpeedThreshold: 4.5
+  stepInterval: 0.55
+  minMoveDistance: 0.05
+  enableTestKeys: 0
+  audioSource: {fileID: 0}
+  footstepClip: {fileID: 0}
 --- !u!4 &7542024317878496800 stripped
 Transform:
   m_CorrespondingSourceObject: {fileID: -8679921383154817045, guid: e80aad1a1979fc54dbcb61bd90e2c40f, type: 3}
