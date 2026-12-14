@@ -1,6 +1,6 @@
 using UnityEngine;
 using UnityEngine.AI;
-using UnityEngine.InputSystem;
+
 
 public class EnemyHealth : MonoBehaviour
 {
@@ -17,9 +17,16 @@ public class EnemyHealth : MonoBehaviour
     private Collider[] colliders;
     private bool isDead = false;
 
-    void Start()
+    public bool Dead => isDead;
+    Renderer[] parts;
+    MaterialPropertyBlock hitTint;
+
+    void Awake()
     {
         currentHealth = maxHealth;
+        parts = GetComponentsInChildren<Renderer>();
+        hitTint = new MaterialPropertyBlock();
+        hitTint.SetColor("_BaseColor", new Color(3,.42f,.32f));
         animator = GetComponentInChildren<Animator>();
         aiScript = GetComponent<ZombieWalkWander>();
         agent = GetComponent<NavMeshAgent>();
@@ -29,10 +36,14 @@ public class EnemyHealth : MonoBehaviour
     // 讓外部武器、子彈或玩家攻擊呼叫的扣血方法
     public void TakeDamage(int damage)
     {
-        if (isDead) return; // 已經死了就不再扣血
+        if (isDead || damage <= 0) return;
+        if (TryGetComponent<HearingEnemyAI>(out var siren)) { siren.TryStun(); return; } // 已經死了就不再扣血
 
         currentHealth -= damage;
-        Debug.Log($"殭屍受到 {damage} 點傷害，剩餘血量：{currentHealth}");
+        if (aiScript) aiScript.Alert();
+        foreach (var part in parts) if (part) part.SetPropertyBlock(hitTint);
+        CancelInvoke(nameof(ClearTint));
+        Invoke(nameof(ClearTint), .095f);
 
         if (currentHealth <= 0)
         {
@@ -44,7 +55,7 @@ public class EnemyHealth : MonoBehaviour
     void Die()
     {
         isDead = true;
-        Debug.Log("殭屍死亡！");
+        if (MissionManager.Instance) MissionManager.Instance.RegisterKill();
 
         // 1. 觸發死亡動畫
         if (animator != null)
@@ -79,12 +90,9 @@ public class EnemyHealth : MonoBehaviour
         }
     }
 
-    // 【測試用】按鍵盤 K 鍵直接對殭屍造成 40 點傷害，方便你測試死亡動畫
-    void Update()
+
+    void ClearTint()
     {
-        if (Keyboard.current != null && Keyboard.current.kKey.wasPressedThisFrame)
-        {
-            TakeDamage(40);
-        }
+        foreach (var part in parts) if (part) part.SetPropertyBlock(null);
     }
 }

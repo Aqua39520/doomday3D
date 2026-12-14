@@ -7,7 +7,13 @@ public class PortalTeleport : MonoBehaviour
 
     private void OnTriggerEnter(Collider other)
     {
-        if (!other.CompareTag("Player")) return;
+        if (!other.TryGetComponent<PlayerHealth>(out var player) || player.IsDead) return;
+        if (GuardianRun.Active)
+        {
+            GuardianRun.Active.CrossPortal(nextSceneName);
+            return;
+        }
+        if (MissionManager.Instance && !MissionManager.Instance.IsMissionCompleted) return;
 
         if (!string.IsNullOrEmpty(nextSceneName) &&
             !Application.CanStreamedLevelBeLoaded(nextSceneName))

@@ -42,260 +42,131 @@ public class ShooterController : MonoBehaviour
 
     private Coroutine soundCoroutine;
 
+    public const int Capacity = 12;
+    public int Ammo { get; private set; } = Capacity;
+    public float ReloadRemaining => Mathf.Max(0, loadedAt - Time.time);
+    public bool Aiming { get; private set; }
+    public Camera View => camComponent;
+    public Transform viewModel;
+    Vector3 restPosition;
+    float loadedAt, nextShot, kick, stride;
+    GameObject flash;
+    ParticleSystem[] sparks;
+    float damage = 25f;
+
     void Start()
     {
+        GuardianInput.Connect();
         animator = GetComponent<Animator>();
         controller = GetComponent<CharacterController>();
-
         gameObject.tag = "Player";
-
-        if (playerCamera == null && Camera.main != null)
-            playerCamera = Camera.main.transform;
-
-        if (playerCamera != null)
+        if (!playerCamera && Camera.main) playerCamera = Camera.main.transform;
+        if (!playerCamera) { enabled = false; return; }
+        camComponent = playerCamera.GetComponent<Camera>();
+        pitch = Mathf.DeltaAngle(0, playerCamera.localEulerAngles.x);
+        if (!audioSource) audioSource = GetComponent<AudioSource>();
+        if (animator) animator.applyRootMotion = false;
+        camComponent.fieldOfView = normalFOV;
+        if (viewModel) restPosition = viewModel.localPosition;
+        if (bulletPrefab && bulletPrefab.TryGetComponent<Bullet>(out var bullet)) damage = bullet.damage;
+        if (muzzleFlashPrefab && muzzlePoint)
         {
-            camComponent = playerCamera.GetComponent<Camera>();
-
-            pitch = Mathf.DeltaAngle(
-                0f, playerCamera.localEulerAngles.x);
+            flash = Instantiate(muzzleFlashPrefab, muzzlePoint);
+            flash.transform.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
+            flash.transform.localScale = Vector3.one * .13f;
+            sparks = flash.GetComponentsInChildren<ParticleSystem>();
+            foreach (var p in sparks)
+            {
+                p.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+                var main = p.main;
+                main.playOnAwake = false;
+                main.loop = false;
+                main.stopAction = ParticleSystemStopAction.None;
+                main.scalingMode = ParticleSystemScalingMode.Hierarchy;
+            }
         }
-
-        if (audioSource == null)
-            audioSource = GetComponent<AudioSource>();
-
-        if (animator != null)
-            animator.applyRootMotion = false;
-
-        if (camComponent != null)
-            camComponent.fieldOfView = normalFOV;
-
-        Cursor.lockState = CursorLockMode.Locked;
-        Cursor.visible = false;
+        if (!GuardianRun.Active) Cursor.lockState = CursorLockMode.Locked;
     }
 
     void Update()
     {
-        bool shoot = Input.GetMouseButtonDown(0);
-
-        // ESC 解鎖滑鼠
-        if (Input.GetKeyDown(KeyCode.Escape))
+        var run = GuardianRun.Active;
+        if (run && !run.Playing) return;
+        if (!run && GuardianInput.Pause.WasPressedThisFrame()) Cursor.lockState = CursorLockMode.None;
+        if (Cursor.lockState != CursorLockMode.Locked && !run)
         {
-            Cursor.lockState = CursorLockMode.None;
-            Cursor.visible = true;
-        }
-        else if (shoot &&
-                 Cursor.lockState != CursorLockMode.Locked)
-        {
-            Cursor.lockState = CursorLockMode.Locked;
-            Cursor.visible = false;
-            shoot = false;
+            if (GuardianInput.Attack.WasPressedThisFrame()) Cursor.lockState = CursorLockMode.Locked;
+            return;
         }
 
-        bool locked =
-            Cursor.lockState == CursorLockMode.Locked;
-
-        bool isAiming =
-            locked && Input.GetMouseButton(1);
-
-        // 第一人稱滑鼠視角
-        if (locked)
-            HandleMouseLook(isAiming);
-
-        // 角色移動
-        HandleMovement(locked, isAiming);
-
-        // 右鍵瞄準縮放
-        HandleAim(isAiming);
-
-        // 射擊
-        if (locked && shoot)
+        if (loadedAt > 0 && Time.time >= loadedAt)
         {
-            if (animator != null)
-                animator.SetTrigger("Shoot");
+            Ammo = Capacity;
+            loadedAt = 0;
+            if (run) run.sound.Play(GuardianAudio.Cue.Ready);
+        }
+        if (loadedAt == 0 && Ammo < Capacity &&
+            (GuardianInput.Reload.WasPressedThisFrame() || Ammo == 0 && Time.time >= nextShot))
+        {
+            loadedAt = Time.time + 1.35f;
+            if (run) run.sound.Play(GuardianAudio.Cue.Load);
+        }
+        Aiming = GuardianInput.Aim.IsPressed() && loadedAt == 0;
+        var view = GuardianInput.ViewDelta() * (Aiming ? aimSensitivity : mouseSensitivity)
+                     * (run ? run.Sensitivity : 1);
+        transform.Rotate(0, view.x, 0);
+        pitch = Mathf.Clamp(pitch - view.y, minPitch, maxPitch);
+        playerCamera.localRotation = Quaternion.Euler(pitch, 0, 0);
+        var input = Vector2.ClampMagnitude(GuardianInput.Move.ReadValue<Vector2>(), 1);
+        bool running = !Aiming && GuardianInput.Sprint.IsPressed() && input.sqrMagnitude > .01f;
+        Vector3 velocity = (transform.right * input.x + transform.forward * input.y)
+                           * (running ? runSpeed : walkSpeed) * (Aiming ? .67f : 1);
+        if (controller.isGrounded && verticalVelocity < 0) verticalVelocity = -2;
+        verticalVelocity = Mathf.Max(-28, verticalVelocity + gravity * Time.deltaTime);
+        velocity.y = verticalVelocity;
+        controller.Move(velocity * Time.deltaTime);
+        if (animator && animator.runtimeAnimatorController)
+        {
+            animator.SetFloat("Speed", running ? 1 : input.magnitude * .5f, .1f, Time.deltaTime);
+            animator.SetBool("IsAiming", Aiming);
+        }
+        camComponent.fieldOfView = Mathf.Lerp(camComponent.fieldOfView,
+            Aiming ? aimFOV : normalFOV, aimZoomSpeed * Time.deltaTime);
 
+        if (GuardianInput.Attack.IsPressed() && Time.time >= nextShot && Ammo > 0 && loadedAt == 0)
+        {
+            nextShot = Time.time + .205f;
+            Ammo--;
+            kick = .045f;
+            if (animator && animator.runtimeAnimatorController) animator.SetTrigger("Shoot");
             FireWeapon();
         }
-    }
 
-    void HandleMouseLook(bool isAiming)
-    {
-        float sensitivity = isAiming
-            ? aimSensitivity
-            : mouseSensitivity;
-
-        float mouseX =
-            Input.GetAxis("Mouse X") * sensitivity;
-
-        float mouseY =
-            Input.GetAxis("Mouse Y") * sensitivity;
-
-        // 滑鼠左右：旋轉角色
-        transform.Rotate(0f, mouseX, 0f);
-
-        // 滑鼠上下：只旋轉相機
-        pitch -= mouseY;
-
-        pitch = Mathf.Clamp(
-            pitch, minPitch, maxPitch);
-
-        if (playerCamera != null)
+        if (viewModel)
         {
-            playerCamera.localRotation =
-                Quaternion.Euler(pitch, 0f, 0f);
+            kick = Mathf.MoveTowards(kick, 0, Time.deltaTime * .4f);
+            stride += Time.deltaTime * input.magnitude * (running ? 13 : 8);
+            var bob = new Vector3(Mathf.Sin(stride), Mathf.Cos(2*stride), 0) * input.magnitude * .007f;
+            var offset = new Vector3(0, -.19f * Mathf.Sin(ReloadRemaining / 1.35f * Mathf.PI), -kick);
+            var pose = Aiming ? new Vector3(.022f, -.161f, restPosition.z + .045f) : restPosition + bob;
+            viewModel.localPosition = Vector3.Lerp(viewModel.localPosition, pose + offset, Time.deltaTime * 22);
         }
-    }
-
-    void HandleMovement(bool locked, bool isAiming)
-    {
-        float h = locked
-            ? Input.GetAxis("Horizontal") : 0f;
-
-        float v = locked
-            ? Input.GetAxis("Vertical") : 0f;
-
-        // WASD 只控制位移，不控制旋轉
-        Vector3 moveDir =
-            transform.right * h +
-            transform.forward * v;
-
-        moveDir = Vector3.ClampMagnitude(moveDir, 1f);
-
-        bool isMoving =
-            moveDir.sqrMagnitude >= 0.01f;
-
-        bool isRunning =
-            locked &&
-            isMoving &&
-            Input.GetKey(KeyCode.LeftShift) &&
-            !isAiming;
-
-        float currentSpeed =
-            isRunning ? runSpeed : walkSpeed;
-
-        // 重力
-        if (controller.isGrounded &&
-            verticalVelocity < 0f)
-        {
-            verticalVelocity = -2f;
-        }
-
-        verticalVelocity += gravity * Time.deltaTime;
-
-        Vector3 movement = moveDir * currentSpeed;
-        movement.y = verticalVelocity;
-
-        controller.Move(movement * Time.deltaTime);
-
-        // 動畫控制
-        if (animator != null)
-        {
-            float animSpeedValue =
-                isRunning ? 1f :
-                isMoving ? 0.5f : 0f;
-
-            animator.SetFloat(
-                "Speed",
-                animSpeedValue,
-                0.1f,
-                Time.deltaTime);
-
-            animator.SetBool("IsAiming", isAiming);
-        }
-    }
-
-    void HandleAim(bool isAiming)
-    {
-        if (camComponent == null)
-            return;
-
-        float targetFOV =
-            isAiming ? aimFOV : normalFOV;
-
-        camComponent.fieldOfView = Mathf.Lerp(
-            camComponent.fieldOfView,
-            targetFOV,
-            aimZoomSpeed * Time.deltaTime);
     }
 
     void FireWeapon()
     {
-        // 播放射擊音效
-        if (audioSource != null && shootSound != null)
+        if (audioSource && shootSound)
         {
-            if (soundCoroutine != null)
-                StopCoroutine(soundCoroutine);
-
-            soundCoroutine =
-                StartCoroutine(PlaySoundSegmentRoutine());
+            if (soundCoroutine != null) StopCoroutine(soundCoroutine);
+            soundCoroutine = StartCoroutine(PlaySoundSegmentRoutine());
         }
-
-        if (muzzlePoint == null)
-            return;
-
-        // 槍口火光
-        if (muzzleFlashPrefab != null)
+        if (flash) foreach (var p in sparks) p.Play(false);
+        var ray = camComponent.ViewportPointToRay(new Vector3(.5f,.5f,0));
+        // The camera starts inside the controller. Ignore the player's layer as well.
+        if (Physics.Raycast(ray, out var hit, 110f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
         {
-            GameObject flash = Instantiate(
-                muzzleFlashPrefab,
-                muzzlePoint.position,
-                muzzlePoint.rotation,
-                muzzlePoint);
-
-            Destroy(flash, 0.5f);
-        }
-
-        // 子彈射擊方向
-        if (bulletPrefab != null)
-        {
-            Vector3 targetPoint;
-
-            if (camComponent != null)
-            {
-                Ray ray = camComponent.ViewportPointToRay(
-                    new Vector3(0.5f, 0.5f, 0f));
-
-                targetPoint = ray.GetPoint(100f);
-
-                RaycastHit[] hits = Physics.RaycastAll(
-                    ray,
-                    100f,
-                    Physics.DefaultRaycastLayers,
-                    QueryTriggerInteraction.Ignore);
-
-                float nearestDistance = 100f;
-
-                foreach (RaycastHit hit in hits)
-                {
-                    // 避免準心射線打到自己
-                    if (hit.transform == transform ||
-                        hit.transform.IsChildOf(transform))
-                        continue;
-
-                    if (hit.distance < nearestDistance)
-                    {
-                        nearestDistance = hit.distance;
-                        targetPoint = hit.point;
-                    }
-                }
-            }
-            else
-            {
-                targetPoint =
-                    muzzlePoint.position +
-                    muzzlePoint.forward * 100f;
-            }
-
-            Vector3 shootDirection =
-                (targetPoint - muzzlePoint.position)
-                .normalized;
-
-            if (shootDirection.sqrMagnitude > 0.001f)
-            {
-                Instantiate(
-                    bulletPrefab,
-                    muzzlePoint.position,
-                    Quaternion.LookRotation(shootDirection));
-            }
+            bool confirmed = Bullet.ApplyHit(hit.collider, damage);
+            if (GuardianRun.Active) GuardianRun.Active.Impact(hit.point, hit.normal, confirmed);
         }
     }
 

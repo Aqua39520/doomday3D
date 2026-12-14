@@ -26,23 +26,15 @@ public class PlayerHealth : MonoBehaviour
         UpdateHealthUI();
     }
 
-    void Update()
-    {
-        // 【測試快捷鍵】按 K 鍵扣 20 滴血，按 H 鍵回滿血
-        if (Input.GetKeyDown(KeyCode.K))
-        {
-            TakeDamage(20f);
-        }
-        if (Input.GetKeyDown(KeyCode.H))
-        {
-            Heal(100f);
-        }
-    }
-
+    public bool IsDead => isDead;
+    float safeUntil;
     // 公開的扣血介面（陷阱、毒圈或隊友做的敵人皆可呼叫此函式）
     public void TakeDamage(float amount)
     {
-        if (isDead || amount <= 0f) return;
+        var run = GuardianRun.Active;
+        if (isDead || amount <= 0 || (run && (!run.Playing || Time.time < safeUntil))) return;
+        safeUntil = Time.time + .45f;
+        if (run) run.sound.Play(GuardianAudio.Cue.Hurt);
 
         currentHealth -= amount;
         currentHealth = Mathf.Clamp(currentHealth, 0f, maxHealth);
@@ -57,7 +49,12 @@ public class PlayerHealth : MonoBehaviour
 
         if (currentHealth <= 0f)
         {
-            StartCoroutine(DieAndRespawnRoutine());
+            if (run)
+            {
+                isDead = true;
+                run.Defeat();
+            }
+            else StartCoroutine(DieAndRespawnRoutine());
         }
     }
 
@@ -112,7 +109,10 @@ public class PlayerHealth : MonoBehaviour
 
         yield return new WaitForSeconds(respawnDelay);
 
+        var cc = GetComponent<CharacterController>();
+        if (cc) cc.enabled = false;
         transform.position = startPosition;
+        if (cc) cc.enabled = true;
         currentHealth = maxHealth;
         isDead = false;
         UpdateHealthUI();

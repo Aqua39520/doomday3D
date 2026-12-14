@@ -21,6 +21,11 @@ public class LightFlicker : MonoBehaviour
         StartCoroutine(Flicker());
     }
 
+    void OnDestroy()
+    {
+        if (lampMaterial) Destroy(lampMaterial);
+    }
+
     IEnumerator Flicker()
     {
         while (true)

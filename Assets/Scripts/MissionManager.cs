@@ -59,6 +59,12 @@ public class MissionManager : MonoBehaviour
 
     public bool IsMissionCompleted => missionCompleted;
 
+    public int Progress => currentKills;
+    public void RegisterTerminal()
+    {
+        if (missionNumber == 3) Advance();
+    }
+
     private void Awake()
     {
         Instance = this;
@@ -77,6 +83,7 @@ public class MissionManager : MonoBehaviour
         currentKills = 0;
         missionCompleted = false;
 
+        if (!chapterText) return; // Campaign uses the shared GuardianHUD.
         chapterText.text = $"MISSION / {missionNumber:00}";
         missionTitleText.text = missionTitle;
 
@@ -113,8 +120,13 @@ public class MissionManager : MonoBehaviour
 
     public void RegisterKill()
     {
-        if (missionCompleted)
-            return;
+        if (missionNumber == 3) return;
+        Advance();
+    }
+
+    void Advance()
+    {
+        if (missionCompleted) return;
 
         currentKills++;
 
@@ -129,7 +141,8 @@ public class MissionManager : MonoBehaviour
             Debug.Log("Mission Completed!");
         }
 
-        UpdateMissionUI();
+        if (chapterText) UpdateMissionUI();
+        if (GuardianRun.Active) GuardianRun.Active.ProgressChanged();
     }
 
     private void UpdateMissionUI()

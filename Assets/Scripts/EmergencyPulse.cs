@@ -18,6 +18,11 @@ public class EmergencyPulse : MonoBehaviour
         originalEmission = lampMaterial.GetColor("_EmissionColor");
     }
 
+    void OnDestroy()
+    {
+        if (lampMaterial) Destroy(lampMaterial);
+    }
+
     void Update()
     {
         float pulse = (Mathf.Sin(

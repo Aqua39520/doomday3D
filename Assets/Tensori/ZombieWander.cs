@@ -32,6 +32,10 @@ public class ZombieWalkWander : MonoBehaviour
     private Vector3 targetPosition;
     private bool useNavMesh = false;
 
+    PlayerHealth health;
+    float strikeAt, nextPath, alertUntil;
+    public void Alert() => alertUntil = Time.time + 8f;
+
     void Start()
     {
         agent = GetComponent<NavMeshAgent>();
@@ -50,91 +54,79 @@ public class ZombieWalkWander : MonoBehaviour
             useNavMesh = agent.enabled && agent.isOnNavMesh;
         }
 
+        if (player) health = player.GetComponent<PlayerHealth>();
+        lastAttackTime = -attackCooldown;
         PickNewDestination();
+    }
+
+    bool Visible()
+    {
+        Vector3 eye = transform.position + Vector3.up * 1.24f;
+        return !Physics.Linecast(eye, player.position + Vector3.up * 1.1f,
+            Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
     }
 
     void Update()
     {
-        if (agent != null)
+        if (!player || (GuardianRun.Active && !GuardianRun.Active.Playing)) return;
+        useNavMesh = agent && agent.enabled && agent.isOnNavMesh;
+        if (!useNavMesh && GuardianRun.Active) return;
+        float distance = Vector3.Distance(player.position, transform.position);
+        if (strikeAt > 0)
         {
-            useNavMesh = agent.enabled && agent.isOnNavMesh;
+            if (Time.time >= strikeAt)
+            {
+                strikeAt = 0;
+                if (health && distance <= attackRange + .12f && Visible())
+                    health.TakeDamage(attackDamage);
+            }
+            return;
         }
-
-        float distToPlayer = Mathf.Infinity;
-        if (player != null)
-        {
-            distToPlayer = Vector3.Distance(transform.position, player.position);
-        }
-
-        // 1. 狀態判斷：要不要追擊玩家
-        if (!isChasing && distToPlayer <= detectRange)
+        if (!isChasing && (Time.time < alertUntil || distance <= detectRange && Visible()))
         {
             isChasing = true;
             isWaiting = false;
         }
-        else if (isChasing && distToPlayer > loseTargetRange)
+        if (isChasing && distance > loseTargetRange && Time.time >= alertUntil)
         {
             isChasing = false;
             PickNewDestination();
         }
+        if (!isChasing) { WanderBehavior(); return; }
 
-        // 2. 執行對應行為
-        if (isChasing && player != null)
+        if (distance <= attackRange && Visible())
         {
-            ChaseAndAttackBehavior(distToPlayer);
-        }
-        else
-        {
-            WanderBehavior();
-        }
-    }
-
-    void ChaseAndAttackBehavior(float distToPlayer)
-    {
-        // 面向玩家
-        Vector3 dir = player.position - transform.position;
-        dir.y = 0f;
-        if (dir.sqrMagnitude > 0.01f)
-        {
-            Quaternion targetRot = Quaternion.LookRotation(dir);
-            transform.rotation = Quaternion.Slerp(transform.rotation, targetRot, turnSpeed * Time.deltaTime);
-        }
-
-        // 進入攻擊距離：停下來並攻擊
-        if (distToPlayer <= attackRange)
-        {
-            if (useNavMesh && agent.hasPath)
-            {
-                agent.ResetPath();
-            }
-
-            SetAnimSpeed(0f);
-
+            if (useNavMesh && agent.hasPath) agent.ResetPath();
+            Vector3 dir = player.position - transform.position;
+            dir.y = 0;
+            if (dir.sqrMagnitude > .001f)
+                transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(dir), turnSpeed * Time.deltaTime);
+            SetAnimSpeed(0);
             if (Time.time - lastAttackTime >= attackCooldown)
             {
                 lastAttackTime = Time.time;
-                if (animator != null)
-                {
-                    animator.ResetTrigger("Attack");
-                    animator.SetTrigger("Attack");
-                }
-                // 這裡可以呼叫扣血邏輯，例如：DealDamageToPlayer();
-                Debug.Log("殭屍攻擊玩家！造成傷害：" + attackDamage);
+                strikeAt = Time.time + .44f;
+                if (animator) animator.SetTrigger("Attack");
             }
+        }
+        else if (useNavMesh)
+        {
+            agent.speed = chaseSpeed;
+            if (Time.time >= nextPath)
+            {
+                nextPath = Time.time + .17f;
+                agent.SetDestination(player.position);
+            }
+            SetAnimSpeed(agent.velocity.magnitude);
         }
         else
         {
-            // 還沒進入攻擊距離：全速衝向玩家
-            if (useNavMesh)
+            Vector3 delta = player.position - transform.position;
+            delta.y = 0;
+            if (Visible() && delta.sqrMagnitude > .01f)
             {
-                agent.speed = chaseSpeed;
-                agent.SetDestination(player.position);
-                SetAnimSpeed(agent.velocity.magnitude);
-            }
-            else
-            {
-                transform.position += transform.forward * chaseSpeed * Time.deltaTime;
-                SetAnimSpeed(chaseSpeed);
+                transform.rotation = Quaternion.LookRotation(delta);
+                transform.position += delta.normalized * chaseSpeed * Time.deltaTime;
             }
         }
     }

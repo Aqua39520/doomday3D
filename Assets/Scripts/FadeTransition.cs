@@ -17,6 +17,13 @@ public class FadeTransition : MonoBehaviour
 
     private bool isTransitioning = false;
 
+    public bool Busy => isTransitioning;
+
+    void OnDestroy()
+    {
+        if (Instance == this) Instance = null;
+    }
+
     void Awake()
     {
         if (Instance != null && Instance != this)

@@ -23,14 +23,27 @@ public class Bullet : MonoBehaviour
         // 避免子彈剛射出就撞到玩家自己 (N1) 或其他子彈
         if (other.transform.root.CompareTag("Player") || other.GetComponent<Bullet>() != null) return;
 
-        // 檢查擊中的物件（或其父物件）是否帶有 TargetHealth 血量腳本
-        TargetHealth target = other.GetComponentInParent<TargetHealth>();
-        if (target != null)
-        {
-            target.TakeDamage(damage);
-        }
-
-        // 擊中任何實體或目標後銷毀子彈
+        if (other.isTrigger) return;
+        ApplyHit(other, damage);
+        enabled = false;
         Destroy(gameObject);
+    }
+
+    public static bool ApplyHit(Collider other, float amount)
+    {
+        var core = other.GetComponentInParent<CoreWarden>();
+        if (core) return core.Hit(amount, other);
+        var siren = other.GetComponentInParent<HearingEnemyAI>();
+        if (siren) return siren.TryStun();
+        var enemy = other.GetComponentInParent<EnemyHealth>();
+        if (enemy && enemy.enabled)
+        {
+            enemy.TakeDamage(Mathf.CeilToInt(amount));
+            return true;
+        }
+        var target = other.GetComponentInParent<TargetHealth>();
+        if (!target || !target.enabled) return false;
+        target.TakeDamage(amount);
+        return true;
     }
 }

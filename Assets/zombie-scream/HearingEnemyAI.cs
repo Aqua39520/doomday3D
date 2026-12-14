@@ -80,6 +80,31 @@ public class HearingEnemyAI : MonoBehaviour
     private Coroutine messageClearRoutine;
     private Coroutine shockwaveRoutine;
 
+    float resumeAt, vulnerableAt, nextRepath;
+    public float Stunned => Mathf.Max(0, resumeAt - Time.time);
+    public float Protected => Mathf.Max(0, vulnerableAt - Time.time);
+    public bool TryStun()
+    {
+        if (!isActiveAndEnabled || Protected > 0 || (GuardianRun.Active && !GuardianRun.Active.Playing)) return false;
+        resumeAt = Time.time + 5;
+        vulnerableAt = resumeAt + 7;
+        if (shockwaveRoutine != null) StopCoroutine(shockwaveRoutine);
+        attackTimer = 0;
+        if (agent && agent.isOnNavMesh)
+        {
+            agent.ResetPath();
+            agent.isStopped = true;
+            agent.velocity = Vector3.zero;
+        }
+        if (animator)
+        {
+            animator.ResetTrigger(attackTriggerName);
+            animator.speed = 0;
+        }
+        if (GuardianRun.Active) GuardianRun.Active.sound.Play(GuardianAudio.Cue.Stun);
+        return true;
+    }
+
     void OnEnable()
     {
         PlayerSoundEmitter.OnSoundEmitted += HandleSoundHeard;
@@ -201,6 +226,15 @@ public class HearingEnemyAI : MonoBehaviour
 
     void Update()
     {
+        if (GuardianRun.Active && !GuardianRun.Active.Playing) return;
+        if (Stunned > 0) return;
+        if (resumeAt > 0)
+        {
+            resumeAt = 0;
+            attackTimer = 0;
+            if (animator) { animator.speed = 1; animator.Play("idle"); }
+            if (agent && agent.isOnNavMesh) agent.isStopped = false;
+        }
         if (enableTestKeyT && Keyboard.current != null && Keyboard.current.tKey.wasPressedThisFrame)
         {
             PerformShockwaveAttack();
@@ -220,7 +254,7 @@ public class HearingEnemyAI : MonoBehaviour
         }
 
         // 1. 玩家在攻擊範圍內：停下並發動衝擊波攻擊
-        if (playerTransform != null && distToPlayer <= attackRange)
+        if (playerTransform != null && distToPlayer <= attackRange && ClearPath())
         {
             FacePosition(playerTransform.position);
 
@@ -232,6 +266,7 @@ public class HearingEnemyAI : MonoBehaviour
             if (attackTimer >= attackCooldown)
             {
                 attackTimer = 0f;
+                if (GuardianRun.Active) GuardianRun.Active.sound.Play(GuardianAudio.Cue.Warning);
                 PerformShockwaveAttack();
             }
 
@@ -363,7 +398,11 @@ public class HearingEnemyAI : MonoBehaviour
         {
             agent.isStopped = false;
             agent.speed = moveSpeed;
-            agent.SetDestination(targetPos);
+            if (Time.time >= nextRepath)
+            {
+                nextRepath = Time.time + .18f;
+                agent.SetDestination(targetPos);
+            }
             outSpeed = agent.velocity.magnitude;
         }
         else
@@ -395,6 +434,9 @@ public class HearingEnemyAI : MonoBehaviour
 
         wanderTargetPos = candidate;
     }
+
+    bool ClearPath() => !Physics.Linecast(transform.position + Vector3.up * 1.35f,
+        playerTransform.position + Vector3.up * 1.12f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
 
     private void PerformShockwaveAttack()
     {
@@ -439,6 +481,7 @@ public class HearingEnemyAI : MonoBehaviour
 
     private IEnumerator ExpandShockwaveRoutine()
     {
+        if (Stunned > 0) yield break;
         Vector3 originPos = shockwaveOrigin != null
             ? shockwaveOrigin.position
             : transform.position + Vector3.up * 0.6f;
@@ -473,10 +516,11 @@ public class HearingEnemyAI : MonoBehaviour
             if (!hasDamagedPlayer && playerTransform != null)
             {
                 float dist = Vector3.Distance(originPos, playerTransform.position + Vector3.up * 0.8f);
-                if (dist <= currentRadius)
+                if (dist <= currentRadius && ClearPath() && Stunned <= 0)
                 {
                     hasDamagedPlayer = true;
-                    playerTransform.SendMessage("TakeDamage", attackDamage, SendMessageOptions.DontRequireReceiver);
+                    if (playerTransform.TryGetComponent<PlayerHealth>(out var health))
+                        health.TakeDamage(attackDamage);
                     Debug.Log($"[衝擊波命中] 對玩家造成 {attackDamage} 點傷害！");
                 }
             }
@@ -493,7 +537,7 @@ public class HearingEnemyAI : MonoBehaviour
     // 只有在「正在做聆聽動作（isInListenAction）」時才會聽見聲音
     private void HandleSoundHeard(Vector3 soundPos, float soundRadius)
     {
-        if (!isSystemActive || !isInListenAction) return;
+        if (Stunned > 0 || !isSystemActive || !isInListenAction) return;
 
         if (!unlimitedHearingRange)
         {
