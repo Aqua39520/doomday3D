@@ -54603,7 +54603,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 3477622220352241964, guid: 1e20cf24293c17b43bd694c0f62ed601, type: 3}
       propertyPath: normalMoveSpeed
-      value: 5
+      value: 7
       objectReference: {fileID: 0}
     - target: {fileID: 3477622220352241964, guid: 1e20cf24293c17b43bd694c0f62ed601, type: 3}
       propertyPath: playerTransform
@@ -54615,7 +54615,7 @@ PrefabInstance:
       objectReference: {fileID: 768987037}
     - target: {fileID: 3477622220352241964, guid: 1e20cf24293c17b43bd694c0f62ed601, type: 3}
       propertyPath: directSenseRange
-      value: 3.4
+      value: 4
       objectReference: {fileID: 0}
     - target: {fileID: 3477622220352241964, guid: 1e20cf24293c17b43bd694c0f62ed601, type: 3}
       propertyPath: preListenMessage

@@ -15964,7 +15964,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: bc12613ff048618478412946c5ec09f9, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::CoreWarden
-  maxHP: 1000
+  maxHP: 10000
   entrance: 3.9
   deathTime: 3
   armour: 0.32
